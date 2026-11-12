@@ -5,6 +5,8 @@ from html.parser import HTMLParser
 from pathlib import Path
 import re
 
+from frontend.colors import COLOR_RUNTIME
+
 
 ASSETS = Path(__file__).parent / "assets"
 PREVIEW_STYLES = (ASSETS / "preview.css").read_text(encoding="utf-8")
@@ -97,7 +99,7 @@ def preview_document(html: str, *, mobile: bool = False, editor_channel: str | N
     if editor_channel is not None and not re.fullmatch(r"[0-9a-f]{32}", editor_channel):
         raise ValueError("Invalid preview channel.")
     selection_script = "" if editor_channel is None else (
-        '<script>' + SELECTION_SCRIPT.replace("__EDITOR_CHANNEL__", editor_channel) + '</script>'
+        '<script>' + COLOR_RUNTIME + '</script><script>' + SELECTION_SCRIPT.replace("__EDITOR_CHANNEL__", editor_channel) + '</script>'
     )
     document = (
         '<!doctype html><meta charset="utf-8">'

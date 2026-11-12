@@ -9,12 +9,16 @@ from frontend.api_client import ApiError, MAX_PROMPT_CHARS, MODEL_NAMES, generat
 from frontend.demo import demo_mockup
 from frontend.preview import preview_document
 from frontend.editor_preview import editable_preview, document_revision
+from frontend.color_controls import reset_color_changes, remember_color_selection, render_color_controls
 
 
 def clear_selection() -> None:
     st.session_state.selection = None
     st.session_state.selecting = False
     st.session_state.edit_instruction = ""
+    st.session_state.selection_colors = {}
+    st.session_state.color_target = None
+    st.session_state.color_error = None
 
 
 def accept_changes() -> None:
@@ -24,6 +28,7 @@ def accept_changes() -> None:
     st.session_state.undo_stack = (st.session_state.undo_stack + [st.session_state.result])[-10:]
     st.session_state.result = proposal
     st.session_state.pending_result = None
+    reset_color_changes()
     clear_selection()
 
 
@@ -34,6 +39,7 @@ def undo_changes() -> None:
         history = list(st.session_state.undo_stack)
         st.session_state.result = history.pop()
         st.session_state.undo_stack = history
+    reset_color_changes()
     clear_selection()
 
 
@@ -47,6 +53,7 @@ def reset_result() -> None:
     st.session_state.request_cost_unavailable = False
     st.session_state.has_edit_requests = False
     st.session_state.editor_identity = None
+    reset_color_changes()
     clear_selection()
 
 
@@ -87,6 +94,9 @@ st.session_state.setdefault("selecting", False)
 st.session_state.setdefault("latest_request_cost", st.session_state.result.cost if st.session_state.result else None)
 st.session_state.setdefault("request_cost_unavailable", st.session_state.generation_failed)
 st.session_state.setdefault("has_edit_requests", False)
+st.session_state.setdefault("pending_kind", None)
+st.session_state.setdefault("color_changes", [])
+st.session_state.setdefault("selection_colors", {})
 if st.session_state.pop("reset_selection_next", False):
     clear_selection()
 
@@ -158,6 +168,8 @@ with preview_column:
     accepted = st.session_state.result
     proposal = st.session_state.pending_result
     result = proposal or accepted
+    color_proposal = proposal is not None and st.session_state.pending_kind == "color"
+    model_proposal = proposal is not None and not color_proposal
     if result is None:
         st.caption("A first look at what's possible.")
         st.html("""<div class="empty-preview"><div class="symbol">✳</div>
@@ -175,8 +187,13 @@ with preview_column:
         device = st.radio("Preview size", ["Personalize", "Mobile"], horizontal=True, key="device", on_change=clear_selection)
         can_edit = st.session_state.result_mode == "Backend API"
         if can_edit:
-            if proposal is not None:
-                st.info("Proposed changes: review the preview, then Accept changes or Undo. Downloads keep the accepted version until you accept.")
+            # Keep the component's layout position stable when a local proposal
+            # appears, so Streamlit preserves its running iframe and app state.
+            with st.container():
+                if color_proposal:
+                    st.info("Local color preview: no model request or additional inference cost. Accept changes or Undo. Downloads keep the accepted version until you accept.")
+                elif proposal is not None:
+                    st.info("Proposed changes: review the preview, then Accept changes or Undo. Downloads keep the accepted version until you accept.")
             accept_column, undo_column = st.columns(2)
             accept_column.button("Accept changes", key="accept_changes", disabled=proposal is None,
                                  on_click=accept_changes, width="stretch")
@@ -184,14 +201,17 @@ with preview_column:
                                on_click=undo_changes, width="stretch",
                                help="Discard the proposal, or restore the previous accepted version. Up to 10 accepted edits can be undone.")
         if can_edit and device == "Personalize":
-            st.toggle("Select and edit", key="selecting", disabled=proposal is not None)
-            st.caption("Enable to click and highlight a part of the app. Use Select parent for a larger section. Turn off to interact normally.")
+            st.toggle("Select and edit", key="selecting", disabled=model_proposal)
+            st.caption("Enable to select a part of the app. Its available color controls appear on the left. Use Select parent for a larger section; turn off to interact normally.")
         preview_tab, source_tab = st.tabs(["Preview", "HTML source"])
         with preview_tab:
             if can_edit and device == "Personalize":
-                event = editable_preview(result.html, selecting=st.session_state.selecting and proposal is None)
-                if st.session_state.selecting and proposal is None and isinstance(event, dict) and event.get("revision") == document_revision(result.html):
+                render_html = accepted.html if color_proposal else result.html
+                event = editable_preview(render_html, selecting=st.session_state.selecting and not model_proposal,
+                                         color_preview=st.session_state.color_changes if color_proposal else [])
+                if st.session_state.selecting and not model_proposal and isinstance(event, dict) and event.get("revision") == document_revision(render_html):
                     st.session_state.selection = valid_selection(event.get("selection"))
+                    remember_color_selection(st.session_state.selection, event.get("colors"))
             else:
                 st.iframe(
                     preview_document(result.html, mobile=device == "Mobile"),
@@ -207,9 +227,9 @@ with preview_column:
             mime="text/html",
             on_click="ignore",
         )
-        st.caption("JavaScript-enabled preview: interactions use sample data. External network requests and access to the parent app are blocked. Downloads contain the original HTML.")
+        st.caption("JavaScript-enabled preview: interactions use sample data. External network requests and access to the parent app are blocked. Downloads contain the accepted HTML, including accepted color changes.")
 
-        if can_edit and device == "Personalize" and proposal is None:
+        if can_edit and device == "Personalize" and not model_proposal:
             selection = st.session_state.selection
             if selection is not None:
                 st.text(f"Selected <{selection['tag']}>: {selection['text'][:180]}")
@@ -217,13 +237,15 @@ with preview_column:
                     st.text(selection["selector"])
             else:
                 st.caption("Select an element in the preview to describe a change.")
+            if color_proposal:
+                st.caption("Accept or undo the color preview before asking a model for another change.")
             with st.form("edit_mockup"):
                 edit_model = st.selectbox("Edit model", list(MODEL_NAMES), key="edit_model",
                                           format_func=lambda key: MODEL_NAMES[key])
                 instruction = st.text_area("How should this part change?", key="edit_instruction", max_chars=4000,
                                            placeholder="Make this button green and change its label to Continue.")
                 st.caption("Each proposal is a new model request using the current HTML. Fable uses global routing and up to 30-day retention. Shared styles or layout changes may affect nearby content.")
-                edit_submitted = st.form_submit_button("Propose changes", disabled=selection is None, type="primary")
+                edit_submitted = st.form_submit_button("Propose changes", disabled=selection is None or color_proposal, type="primary")
             if edit_submitted and not instruction.strip():
                 st.error("Describe the change before requesting a proposal.")
             elif edit_submitted:
@@ -232,6 +254,7 @@ with preview_column:
                     with st.spinner("Preparing proposed changes…"):
                         changed = edit_mockup(accepted.html, selection, instruction, edit_model)
                     st.session_state.pending_result = changed
+                    st.session_state.pending_kind = "model"
                     st.session_state.latest_request_cost = changed.cost
                     st.session_state.request_cost_unavailable = changed.cost is None
                     st.session_state.reset_selection_next = True
@@ -256,3 +279,7 @@ with preview_column:
         st.metric("Estimated request cost (USD)", "$0.000000")
     if st.session_state.has_edit_requests:
         st.caption("Cost is for the latest generation/edit request. Accept and Undo do not make another request or reverse AWS charges.")
+
+if st.session_state.result is not None and st.session_state.result_mode == "Backend API" and st.session_state.get("device") == "Personalize" and not model_proposal:
+    with prompt_column:
+        render_color_controls(accept_changes, undo_changes)

@@ -191,3 +191,50 @@ def test_local_validation_keeps_latest_cost_and_does_not_send_a_request(backend)
     assert app.metric[0].value == "$0.024200"
     assert app.session_state["result"].html == ORIGINAL
     assert len(backend["requests"]) == 1
+
+
+def test_local_color_proposal_accept_and_undo_never_call_model_or_change_cost(backend):
+    app, _ = start_editable_app(backend)
+    app.session_state["selection_colors"] = {"background-color": "#193E59", "color": "#FFFFFF"}
+    app.session_state["color_property"] = "background-color"
+    app.session_state["color_value"] = "#193E59"
+    app.run()
+    app.button(key="color_preset_green").click().run()
+    assert not app.exception
+    assert app.session_state["pending_kind"] == "color"
+    assert app.session_state["result"].html == ORIGINAL
+    assert '#16A34A' in app.session_state["pending_result"].html
+    assert app.metric[0].value == "$0.024200"
+    assert len(backend["requests"]) == 1
+    app.selectbox(key="color_property").select("color").run()
+    app.color_picker(key="color_value").set_value("#112233").run()
+    assert not app.exception
+    assert len(app.session_state["color_changes"]) == 2
+    app.button(key="accept_colors").click().run()
+    assert not app.exception
+    assert app.session_state["pending_result"] is None
+    assert '#112233' in app.session_state["result"].html
+    app.button(key="undo_changes").click().run()
+    assert app.session_state["result"].html == ORIGINAL
+    assert app.metric[0].value == "$0.024200"
+    assert len(backend["requests"]) == 1
+
+
+def test_discard_color_preview_and_clear_reset_color_state_without_inference(backend):
+    app, _ = start_editable_app(backend)
+    app.session_state["selection_colors"] = {"background-color": "#193E59"}
+    app.session_state["color_property"] = "background-color"
+    app.session_state["color_value"] = "#193E59"
+    app.run()
+    app.button(key="color_preset_red").click().run()
+    app.button(key="undo_colors").click().run()
+    assert not app.exception
+    assert app.session_state["pending_result"] is None
+    assert app.session_state["result"].html == ORIGINAL
+    assert not app.session_state["color_changes"]
+    assert app.metric[0].value == "$0.024200"
+    app.button(key="clear_workspace").click().run()
+    assert app.session_state["result"] is None
+    assert app.metric[0].value == "$0.000000"
+    assert not app.session_state["color_changes"]
+    assert len(backend["requests"]) == 1

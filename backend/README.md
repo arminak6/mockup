@@ -17,7 +17,11 @@ The frontend runs generated code in an opaque-origin nested sandbox with
 `allow-scripts allow-forms`, without `allow-same-origin`. Trusted CSP policies
 block network requests and external frame navigation. A fixed `about:srcdoc`
 base keeps fragment links local while preserving their attributes for scripts.
-Original HTML is returned and downloaded unchanged. Older static results need
+The API returns the generated HTML unchanged. The frontend can also apply local
+color edits without calling this API or AWS; accepted downloads include those
+scoped settings and their small persistence script. Model-edit instructions
+preserve saved colors and require updating matching rules when changing them.
+Older static results need
 regeneration; this change does not automatically implement missing event handlers.
 
 ## Endpoints

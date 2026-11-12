@@ -18,6 +18,8 @@
         selecting = packet.enabled;
         parentButton.disabled = !selecting;
         sendMode();
+      } else if (event.source === parent && packet.type === 'mockup-color-preview' && Array.isArray(packet.changes) && packet.changes.length <= 200) {
+        frame.contentWindow.postMessage(packet, '*');
       } else if (event.source === frame.contentWindow && packet.type === 'mockup-selection' && selecting) {
         const selection = packet.selection;
         if (selection !== null) {
@@ -25,7 +27,14 @@
           if (!selection || Object.entries(limits).some(([key, limit]) =>
               typeof selection[key] !== 'string' || selection[key].length > limit)) return;
         }
-        parent.postMessage({type: 'mockup-selection', channel, selection}, '*');
+        const properties = new Set(['background-color', 'color', 'border-color', 'fill', 'stroke']);
+        const colors = {};
+        if (packet.colors && typeof packet.colors === 'object') {
+          Object.entries(packet.colors).slice(0, 5).forEach(([property, value]) => {
+            if (properties.has(property) && typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)) colors[property] = value;
+          });
+        }
+        parent.postMessage({type: 'mockup-selection', channel, selection, colors}, '*');
       }
     });
     parentButton.addEventListener('click', () => frame.contentWindow.postMessage({type: 'mockup-select-parent', channel}, '*'));

@@ -6,6 +6,39 @@
   const usable = element => element instanceof Element && !ignored.has(element.localName) &&
     !element.closest('[data-mockup-editor]');
 
+  function colorsFor(element) {
+    const style = getComputedStyle(element), colors = {};
+    const canvas = document.createElement('canvas'); canvas.width = canvas.height = 1;
+    const context = canvas.getContext('2d', {willReadFrequently: true});
+    const hex = value => {
+      context.clearRect(0, 0, 1, 1);
+      context.fillStyle = value === 'currentcolor' ? style.color : value;
+      context.fillRect(0, 0, 1, 1);
+      const rgba = context.getImageData(0, 0, 1, 1).data;
+      return rgba[3] === 0 ? '#FFFFFF' : '#' + [...rgba].slice(0, 3).map(v => v.toString(16).padStart(2, '0')).join('').toUpperCase();
+    };
+    if (element instanceof SVGElement) {
+      const painted = new Set(['path', 'rect', 'circle', 'ellipse', 'polygon', 'polyline', 'line', 'text', 'tspan', 'use']);
+      if (painted.has(element.localName)) {
+        if (style.fill !== 'none' && Number(style.fillOpacity) > 0 && !/rgba\([^)]*,\s*0\s*\)/.test(style.fill)) colors.fill = hex(style.fill);
+        if (style.stroke !== 'none' && parseFloat(style.strokeWidth) > 0 && Number(style.strokeOpacity) > 0) colors.stroke = hex(style.stroke);
+      }
+    } else if (element instanceof HTMLElement) {
+      const media = new Set(['img', 'video', 'audio', 'canvas', 'iframe', 'object', 'embed', 'br', 'hr']);
+      const nativeControl = element.localName === 'input' && ['checkbox', 'radio', 'color', 'range', 'file', 'hidden'].includes(element.type);
+      if (!media.has(element.localName) && !nativeControl) colors['background-color'] = hex(style.backgroundColor);
+      const directText = [...element.childNodes].some(node => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
+      if (directText || ['textarea', 'select'].includes(element.localName) ||
+          (element.localName === 'input' && !['checkbox', 'radio', 'color', 'range', 'file', 'hidden'].includes(element.type))) colors.color = hex(style.color);
+      for (const side of ['Top', 'Right', 'Bottom', 'Left']) {
+        if (!['none', 'hidden'].includes(style[`border${side}Style`]) && parseFloat(style[`border${side}Width`]) > 0) {
+          colors['border-color'] = hex(style[`border${side}Color`]); break;
+        }
+      }
+    }
+    return colors;
+  }
+
   function highlight(element) {
     if (!overlay) {
       overlay = document.createElement('div');
@@ -26,7 +59,7 @@
   function selectorFor(element) {
     const parts = [];
     for (let node = element; node && node !== document.body; node = node.parentElement) {
-      if (node.id && document.querySelectorAll(`#${CSS.escape(node.id)}`).length === 1) {
+      if (/^[A-Za-z_][\w-]*$/.test(node.id) && document.querySelectorAll(`#${CSS.escape(node.id)}`).length === 1) {
         parts.unshift(`#${CSS.escape(node.id)}`); break;
       }
       const siblings = node.parentElement ? [...node.parentElement.children].filter(s => s.localName === node.localName) : [node];
@@ -48,7 +81,7 @@
       selector, tag: element.localName.slice(0, 80),
       text: (element.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 500),
       html: clone.outerHTML.slice(0, 16000),
-    } }, '*');
+    }, colors: colorsFor(element) }, '*');
   }
 
   window.addEventListener('message', event => {
@@ -59,6 +92,8 @@
       highlight(selected);
     } else if (packet.type === 'mockup-select-parent' && enabled && selected) {
       select(selected.parentElement);
+    } else if (packet.type === 'mockup-color-preview' && Array.isArray(packet.changes)) {
+      window.__mockupStudioColors?.setPreview(packet.changes);
     }
   });
   document.addEventListener('pointerover', event => {
@@ -79,7 +114,7 @@
     if (!enabled || event.key !== 'Escape') return;
     event.preventDefault(); event.stopImmediatePropagation();
     selected = null; hovered = null; highlight(null);
-    parent.postMessage({ type: 'mockup-selection', channel, selection: null }, '*');
+    parent.postMessage({ type: 'mockup-selection', channel, selection: null, colors: {} }, '*');
   }, true);
   document.addEventListener('scroll', () => highlight(hovered || selected), true);
   window.addEventListener('resize', () => highlight(hovered || selected));

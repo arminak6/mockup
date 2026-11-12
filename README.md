@@ -74,10 +74,33 @@ the current preview channel and frame; generated code keeps its opaque sandbox.
 
 Until acceptance, **Download accepted HTML** exports the previous accepted
 version while the preview/source show the proposal. Preview selection overlays
-and editor scripts are never part of the original source or downloads. Editing
+and selection/resize helpers are never part of the source or downloads. Editing
 is available for API results; configured demo mode continues to make no AWS calls.
 Accept, Undo, selection and resizing do not call a model. Failed edits preserve
 the accepted result. Applying a version reloads the prototype's demo state.
+
+### Change colors locally
+
+Select an element in **Personalize** to open **Selected colors** on the left.
+Choose an available property (**Background**, **Text**, **Border**, **SVG fill**
+or **SVG stroke**), then click a palette color or choose a **Custom color**.
+The preview updates immediately, preserving the running app's state. You can
+adjust several properties or select another element before accepting.
+
+**Accept color changes** saves the colors; **Undo color preview** discards them.
+The existing **Accept changes** and **Undo** controls work too, including Undo
+after acceptance. Accept or undo a color preview before requesting a model edit.
+Color changes make no backend/model request and leave the latest request cost
+unchanged. Downloads include the colors only after acceptance, as scoped color
+settings and a small script that reapplies them to dynamically rendered elements.
+The prototype's existing scripts and data are preserved.
+
+Only properties supported by the selected element appear. Select an individual
+SVG shape to recolor it; photos and canvas pixels are not supported. Background
+changes replace gradients/images with a solid color. Transparent colors initially
+show a white swatch. Changes target one unique element rather than shared CSS
+classes; for elements without stable IDs, the target follows its DOM position
+and may move if the prototype reorders its content.
 
 Claude returns text, so this project requests complete, self-contained HTML/CSS/JavaScript
 documents. Visual maps, icons, and illustrations can use inline SVG/CSS and
@@ -85,15 +108,16 @@ embedded image data. Inline JavaScript runs in an isolated preview: buttons,
 toggles, filters, marker details, forms, and screen navigation can work with
 sample data held in memory. A location button simulates choosing a demo
 territory. Real geolocation, remote assets, external map services, and live data
-requests remain unavailable. The HTML download contains the original model
-output, so inspect it before opening untrusted output outside the sandbox.
+requests remain unavailable. The HTML download contains the accepted document,
+including accepted local color settings, so inspect it before opening untrusted
+output outside the sandbox.
 
 The generated app runs in a nested iframe with scripts and local form handling
 enabled, without same-origin access to Streamlit, storage, popups, or parent
 navigation. Content Security Policy blocks network requests, external scripts,
 and navigation to remote pages. In-page links remain local, and fragment
 attributes are preserved for JavaScript navigation. Preview adjustments do not
-change the source view or downloaded HTML.
+change the source view or downloaded HTML. Intentional accepted edits do.
 
 Regenerate older mockups to get the new interactive behavior. Enabling scripts
 does not add event handlers to controls that were generated as static decoration.

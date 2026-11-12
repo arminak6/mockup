@@ -11,6 +11,7 @@ import threading
 import pytest
 
 from frontend.preview import preview_document
+from frontend.colors import apply_color_rules
 
 
 @pytest.fixture
@@ -33,7 +34,7 @@ def browser():
 
 @pytest.fixture
 def preview_host():
-    state = {"html": "", "requests": 0, "mobile": False, "editor_channel": None}
+    state = {"html": "", "requests": 0, "mobile": False, "editor_channel": None, "standalone": False}
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
@@ -51,6 +52,8 @@ def preview_host():
                 + json.dumps('<iframe id="preview" style="width:100%;height:1000px;border:0" srcdoc="' + escape(preview_document(state["html"], mobile=state["mobile"], editor_channel=state["editor_channel"]), quote=True) + '"></iframe>')
                 + ');</script></body></html>'
             ).encode()
+            if state["standalone"]:
+                content = state["html"].encode()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.end_headers()
@@ -309,6 +312,78 @@ def test_selection_bridge_rejects_wrong_sources_channels_and_oversized_messages(
         page.wait_for_function("() => window.selections.length >= 1")
         assert page.evaluate("window.selections.length") == 1
         assert page.evaluate("window.selections[0].selection.selector") == "#save"
+        assert state["requests"] == 1
+    finally:
+        page.close()
+
+
+def test_local_color_preview_scopes_restores_and_keeps_running_app(browser, preview_host):
+    from playwright.sync_api import expect
+    url, state = preview_host
+    channel = "c" * 32
+    state["editor_channel"] = channel
+    state["html"] = '''<!doctype html><html><head><style>
+.shared{background:#193e59;color:white;border:2px solid #334455;background-image:linear-gradient(red,blue)}
+</style></head><body><button id="a" class="shared" style="background-color:#193e59!important" onclick="document.getElementById('count').textContent++">A</button>
+<button id="b" class="shared">B</button><output id="count">0</output></body></html>'''
+    page = browser.new_page(viewport={"width": 1280, "height": 1100})
+    try:
+        page.goto(url)
+        controls = page.frame_locator("#preview")
+        design = controls.frame_locator('iframe[title="Mockup design"]')
+        design.locator("#a").click()
+        assert design.locator("#count").inner_text() == "1"
+
+        def send(packet):
+            page.locator("#preview").evaluate("(frame, packet) => frame.contentWindow.postMessage(packet, '*')", {"channel": channel, **packet})
+
+        send({"type": "mockup-select-mode", "enabled": True})
+        design.locator("#a").click()
+        page.wait_for_function("() => window.selections.length === 1")
+        assert page.evaluate("window.selections[0].colors") == {"background-color": "#193E59", "color": "#FFFFFF", "border-color": "#334455"}
+        send({"type": "mockup-color-preview", "changes": [{"selector": "#a", "property": "background-color", "value": "#16A34A"}]})
+        expect(design.locator("#a")).to_have_css("background-color", "rgb(22, 163, 74)")
+        assert design.locator("#a").evaluate("e=>getComputedStyle(e).backgroundImage") == "none"
+        assert design.locator("#b").evaluate("e=>getComputedStyle(e).backgroundColor") == "rgb(25, 62, 89)"
+        assert "linear-gradient" in design.locator("#b").evaluate("e=>getComputedStyle(e).backgroundImage")
+        assert design.locator("#count").inner_text() == "1"
+        send({"type": "mockup-select-mode", "enabled": False})
+        design.locator("#a").click()
+        assert design.locator("#count").inner_text() == "2"
+        send({"type": "mockup-color-preview", "changes": []})
+        expect(design.locator("#a")).to_have_css("background-color", "rgb(25, 62, 89)")
+        assert "linear-gradient" in design.locator("#a").evaluate("e=>getComputedStyle(e).backgroundImage")
+        assert design.locator("#a").evaluate("e=>e.style.getPropertyPriority('background-color')") == "important"
+        assert state["requests"] == 1
+    finally:
+        page.close()
+
+
+def test_accepted_color_export_handles_dynamic_svg_and_keeps_other_elements(browser, preview_host):
+    from playwright.sync_api import expect
+    url, state = preview_host
+    source = '''<!doctype html><html><body><svg id="map" viewBox="0 0 200 100" width="200" height="100"><g id="points"></g><circle id="other" cx="150" cy="50" r="15" fill="blue" stroke="orange"/></svg>
+<button id="render">Render again</button><output id="count">0</output>
+<script>function render(){document.getElementById('points').innerHTML='<circle id="dot" cx="50" cy="50" r="15" fill="blue" stroke="orange" />';document.getElementById('dot').onclick=()=>document.getElementById('count').textContent++;}
+document.getElementById('render').onclick=render;render();</script></body></html>'''
+    state["html"] = apply_color_rules(source, [
+        {"selector": "#dot", "property": "fill", "value": "#DC2626"},
+        {"selector": "#dot", "property": "stroke", "value": "#16A34A"},
+    ])
+    state["standalone"] = True
+    page = browser.new_page()
+    try:
+        page.goto(url)
+        expect(page.locator("#dot")).to_have_css("fill", "rgb(220, 38, 38)")
+        assert page.locator("#dot").evaluate("e=>getComputedStyle(e).stroke") == "rgb(22, 163, 74)"
+        assert page.locator("#other").evaluate("e=>getComputedStyle(e).fill") == "rgb(0, 0, 255)"
+        page.locator("#dot").click()
+        assert page.locator("#count").inner_text() == "1"
+        page.locator("#render").click()
+        expect(page.locator("#dot")).to_have_css("fill", "rgb(220, 38, 38)")
+        page.locator("#dot").click()
+        assert page.locator("#count").inner_text() == "2"
+        assert page.locator("#other").evaluate("e=>getComputedStyle(e).stroke") == "rgb(255, 165, 0)"
         assert state["requests"] == 1
     finally:
         page.close()

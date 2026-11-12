@@ -2,9 +2,10 @@
 export default function({data, parentElement, setTriggerValue}) {
   const frame = parentElement.querySelector('iframe');
   let observer = null;
-  const syncMode = () => frame.contentWindow?.postMessage({
-    type: 'mockup-select-mode', channel: data.token, enabled: data.selecting === true,
-  }, '*');
+  const syncMode = () => {
+    frame.contentWindow?.postMessage({type: 'mockup-select-mode', channel: data.token, enabled: data.selecting === true}, '*');
+    frame.contentWindow?.postMessage({type: 'mockup-color-preview', channel: data.token, changes: data.colorPreview || []}, '*');
+  };
   const measure = () => {
     const document = frame.contentDocument;
     if (!document?.body) return;
@@ -30,7 +31,14 @@ export default function({data, parentElement, setTriggerValue}) {
       if (Object.entries(limits).some(([key, limit]) => typeof selection[key] !== 'string' || selection[key].length > limit)) return;
       if (!selection.selector || !selection.tag || !selection.html) return;
     }
-    setTriggerValue('selected', {revision: data.revision, selection});
+    const colors = {};
+    const properties = new Set(['background-color', 'color', 'border-color', 'fill', 'stroke']);
+    if (packet.colors && typeof packet.colors === 'object') {
+      Object.entries(packet.colors).slice(0, 5).forEach(([property, value]) => {
+        if (properties.has(property) && typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)) colors[property] = value;
+      });
+    }
+    setTriggerValue('selected', {revision: data.revision, selection, colors});
   };
   window.addEventListener('message', receive);
   frame.addEventListener('load', loaded);
