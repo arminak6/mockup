@@ -1,0 +1,41 @@
+services:
+  backend:
+    build:
+      context: ./backend
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - type: bind
+        source: ./aws_credentials.json
+        target: /run/secrets/aws_credentials.json
+        read_only: true
+        bind:
+          create_host_path: false
+    environment:
+      AWS_CREDENTIALS_FILE: /run/secrets/aws_credentials.json
+      AWS_REGION: ${AWS_REGION:-}
+      BEDROCK_MAX_TOKENS: ${BEDROCK_MAX_TOKENS:-64000}
+      BEDROCK_TIMEOUT_SECONDS: ${BEDROCK_TIMEOUT_SECONDS:-300}
+      BEDROCK_EFFORT: ${BEDROCK_EFFORT:-medium}
+      BEDROCK_SONNET_REGION: ${BEDROCK_SONNET_REGION:-}
+      BEDROCK_SONNET_PROFILE_ID: ${BEDROCK_SONNET_PROFILE_ID:-}
+      BEDROCK_OPUS_REGION: ${BEDROCK_OPUS_REGION:-}
+      BEDROCK_OPUS_PROFILE_ID: ${BEDROCK_OPUS_PROFILE_ID:-}
+      BEDROCK_HAIKU_REGION: ${BEDROCK_HAIKU_REGION:-}
+      BEDROCK_HAIKU_PROFILE_ID: ${BEDROCK_HAIKU_PROFILE_ID:-}
+      BEDROCK_FABLE_REGION: ${BEDROCK_FABLE_REGION:-}
+      BEDROCK_FABLE_PROFILE_ID: ${BEDROCK_FABLE_PROFILE_ID:-}
+    restart: unless-stopped
+  frontend:
+    build:
+      context: ./frontend
+    ports:
+      - "127.0.0.1:8501:8501"
+    environment:
+      UI_MODE: ${UI_MODE:-api}
+      BACKEND_URL: ${BACKEND_URL:-http://backend:8000}
+      BACKEND_TIMEOUT_SECONDS: ${BACKEND_TIMEOUT_SECONDS:-330}
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped

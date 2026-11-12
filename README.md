@@ -1,0 +1,181 @@
+﻿# Mockup Studio
+
+Describe a website or mobile app, choose a Claude model, and preview/download
+the generated HTML/CSS/JavaScript prototype. An independent Streamlit frontend communicates
+with a FastAPI backend over HTTP. The backend calls Claude through AWS Bedrock.
+
+## Start both services
+
+Keep your existing `aws_credentials.json` at the repository root, then run:
+
+```sh
+docker compose up --build
+```
+
+- UI: <http://localhost:8501>
+- API documentation: <http://localhost:8000/docs>
+- API health: <http://localhost:8000/health>
+
+Use `docker compose up --build -d` to run in the background and
+`docker compose down` to stop. Both services run as non-root users. The backend
+receives a read-only credential-file mount; credentials are never copied into
+either image or sent to the frontend.
+
+## Generate a mockup
+
+1. Choose **Sonnet 5.5** (default), **Opus 5.5**, **Haiku 5.5**, or **Fable 5.2**.
+2. Enter your design brief, in your preferred language, and click **Generate mockup**.
+3. Inspect the desktop/mobile preview, view the HTML source, or download HTML.
+4. Read the estimated request cost below the result. Use **Clear everything**
+   to empty the prompt, remove the result, reset the model/preview defaults,
+   and return the displayed cost to zero before a new request.
+
+The result names the model that generated it. The selected model is never
+silently substituted. Only the latest result is retained in the current
+Streamlit session; there is no chat history, database, or application file store.
+
+Claude returns text, so this project requests complete, self-contained HTML/CSS/JavaScript
+documents. Visual maps, icons, and illustrations can use inline SVG/CSS and
+embedded image data. Inline JavaScript runs in an isolated preview: buttons,
+toggles, filters, marker details, forms, and screen navigation can work with
+sample data held in memory. A location button simulates choosing a demo
+territory. Real geolocation, remote assets, external map services, and live data
+requests remain unavailable. The HTML download contains the original model
+output, so inspect it before opening untrusted output outside the sandbox.
+
+The generated app runs in a nested iframe with scripts and local form handling
+enabled, without same-origin access to Streamlit, storage, popups, or parent
+navigation. Content Security Policy blocks network requests, external scripts,
+and navigation to remote pages. In-page links remain local, and fragment
+attributes are preserved for JavaScript navigation. Preview adjustments do not
+change the source view or downloaded HTML.
+
+Regenerate older mockups to get the new interactive behavior. Enabling scripts
+does not add event handlers to controls that were generated as static decoration.
+Model-generated behavior can still need refinement through a more specific brief.
+
+The UI has no sidebar or generation-mode selector. Backend API generation is
+the default. To run a fixed example without AWS charges, set `UI_MODE=demo` in
+the frontend environment and restart it. The model selector is disabled in
+that configured demo mode, which is clearly labelled and does not generate
+from your prompt.
+
+## Cost estimates
+
+Each successful API result shows its estimated inference cost in USD, based on
+the input/output token counts reported by AWS and the selected model's standard
+rates. Output usage already includes reasoning tokens. **Cost breakdown** shows
+the input and output portions. A second result replaces the previous estimate;
+it is not a running session total. Clearing removes the displayed estimate and
+does not change AWS usage that has already been billed. The configured mode is
+preserved when clearing, while the model resets to Sonnet and preview to Desktop.
+
+Rates are maintained in `backend/pricing.py`, checked on 2026-11-11 against
+[published model pricing](https://platform.claude.com/docs/en/about-claude/pricing)
+and [AWS Bedrock pricing](https://aws.amazon.com/bedrock/pricing/). Geographic
+inference profiles include the documented 10% premium over global routing.
+Taxes, negotiated discounts, hosting, and unsuccessful requests are excluded;
+the displayed estimate is not an AWS invoice. Missing or unsupported usage is
+shown as **Unavailable**, not as a free generation. Demo mode shows zero cost.
+
+## AWS model access
+
+Sonnet, Opus, and Haiku use EU inference profiles with the existing Frankfurt
+configuration. Fable uses global routing and requires AWS review with up to
+30-day retention. The UI shows that distinction before submission.
+
+Live checks on 2026-11-11 generated HTML successfully with all four models.
+Fable's required `aws_review` opt-in was enabled once in Frankfurt with the
+user's approval, and a real Fable generation succeeded afterward. The dropdown
+only chooses a model; it does not toggle the regional account policy.
+
+AWS applies data handling per model. Fable requires retention for up to 30 days
+and potential AWS review; Sonnet, Opus, and Haiku retain their normal model
+policies. Enabling the account permission does not force every model's traffic
+to be retained. See [AWS retention controls](https://docs.aws.amazon.com/bedrock/latest/userguide/data-retention.html).
+
+If AWS reports a model is temporarily unavailable (HTTP 503), wait and retry
+manually, or select another model. AWS describes this as a transient capacity
+error; model activation may still be valid. See
+[AWS error guidance](https://docs.aws.amazon.com/bedrock/latest/userguide/troubleshooting-api-error-codes.html).
+
+See [backend/README.md](backend/README.md) for model IDs, access prerequisites,
+API contracts, errors, and optional per-model region/profile overrides.
+
+## Configuration
+
+Optionally copy `.env.example` to `.env`. Docker Compose reads it automatically.
+
+| Setting | Default |
+| --- | --- |
+| `UI_MODE` | `api` |
+| `BACKEND_URL` in Docker | `http://backend:8000` |
+| `BACKEND_TIMEOUT_SECONDS` | `330` |
+| `BEDROCK_TIMEOUT_SECONDS` | `300` |
+| `BEDROCK_MAX_TOKENS` | `64000` |
+| `BEDROCK_EFFORT` | `medium` |
+
+The AWS region defaults to the credential file's region. Explicit `AWS_REGION`
+or per-model overrides can be set in `.env`. Run `docker compose up -d --build`
+after configuration or code changes. If you previously created `.env` with
+`UI_MODE=demo`, change it to `api` to use real generation.
+
+The token budget covers reasoning and generated HTML together. The default is
+64,000 after detailed Opus and Haiku requests reached earlier limits. If your
+existing `.env` sets `BEDROCK_MAX_TOKENS=16000` or `32000`, change it to `64000`
+and recreate the backend. The larger allowance reduces truncation; it does not
+guarantee every brief will fit. Charges depend on tokens actually generated.
+
+## Run with Python
+
+Python 3.10 or newer, from the repository root:
+
+```sh
+python -m venv .venv
+```
+
+Activate with `.\.venv\Scripts\Activate.ps1` in Windows PowerShell, or
+`source .venv/bin/activate` on macOS/Linux. Install and start the backend:
+
+```sh
+python -m pip install -r backend/requirements.txt -r frontend/requirements.txt
+python -m uvicorn backend.app:app --host 127.0.0.1 --port 8000
+```
+
+In another activated terminal, from the same repository root:
+
+```sh
+python -m streamlit run frontend/app.py
+```
+
+The frontend defaults to `http://localhost:8000` outside Docker. Python runs
+read terminal environment variables, not `.env` files. For example, in PowerShell:
+
+```powershell
+$env:BACKEND_URL = "http://localhost:8000"
+$env:UI_MODE = "api"
+python -m streamlit run frontend/app.py
+```
+
+Docker loads the frontend theme automatically. Optional local theme flags:
+
+```sh
+python -m streamlit run frontend/app.py --theme.base=light --theme.primaryColor="#2D5B4D" --theme.backgroundColor="#F7F8F5" --theme.secondaryBackgroundColor="#EDF0E9" --theme.textColor="#202C27" --browser.gatherUsageStats=false
+```
+
+## Checks
+
+```sh
+python -m pip install -r requirements-dev.txt
+python -m pytest backend/tests frontend/tests -q
+docker compose config --quiet
+```
+
+Automated tests use fake AWS credentials and simulated model responses. They
+do not incur inference charges. Live generation occurs only when a prompt is
+submitted in API mode or an explicit API generation request is made.
+
+Browser regression tests use an isolated headless Chromium session and never
+open a user browser profile. Set `PREVIEW_BROWSER_EXECUTABLE` to an installed
+Chrome/Chromium/Edge executable if it is not detected. Those tests are skipped
+when no supported browser is installed.

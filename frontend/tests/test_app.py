@@ -1,0 +1,100 @@
+from pathlib import Path
+import json
+
+import pytest
+
+from streamlit.testing.v1 import AppTest
+
+
+APP = Path(__file__).resolve().parents[1] / "app.py"
+
+
+def submit(app):
+    next(button for button in app.button if button.label in {"Show demo preview", "Generate mockup"}).click().run()
+    assert not app.exception
+
+
+def test_initial_state_and_prompt_validation():
+    app = AppTest.from_file(str(APP)).run()
+    assert not app.exception
+    assert app.session_state["result"] is None
+    assert app.metric[0].value == "$0.000000"
+    submit(app)
+    assert "Describe your mockup" in app.error[0].value
+    assert app.session_state["result"] is None
+
+
+def test_demo_prompt_and_mobile_keep_one_latest_result():
+    app = AppTest.from_file(str(APP)).run()
+    app.text_area(key="prompt").set_value("Design a calm SaaS landing page")
+    submit(app)
+    assert "fixed demo" in app.info[0].value
+    first_html = app.session_state["result"].html
+    app.radio(key="device").set_value("Mobile").run()
+    assert not app.exception
+    assert app.session_state["result"].html == first_html
+    assert "390px" in app.get("iframe")[0].proto.srcdoc
+
+
+def test_api_success_rerun_and_failure_do_not_show_stale_result(backend):
+    app = AppTest.from_file(str(APP)).run()
+    app.text_area(key="prompt").set_value("Build a café homepage")
+    submit(app)
+    assert not app.error
+    assert app.session_state["result"].title == "Test design"
+    assert not app.info
+    assert app.metric[0].value == "$0.024200"
+    app.radio(key="device").set_value("Mobile").run()
+    assert len(backend["requests"]) == 1
+    backend["status"] = 503
+    submit(app)
+    assert app.session_state["result"] is None
+    assert "unavailable" in app.error[0].value
+    assert app.metric[0].value == "Unavailable"
+    assert len(backend["requests"]) == 2
+
+
+@pytest.mark.parametrize("model", ["sonnet-5.5", "opus-5.5", "haiku-5.5", "fable-5.2"])
+def test_model_choice_reaches_api_and_is_labelled(backend, model):
+    backend["body"] = json.dumps({"format": "html", "html": "<h1>Design</h1>", "model": model}).encode()
+    app = AppTest.from_file(str(APP)).run()
+    app.selectbox(key="selected_model").select(model)
+    app.text_area(key="prompt").set_value("Design a mobile alert app")
+    submit(app)
+    assert backend["requests"] == [("/api/mockups", {"prompt": "Design a mobile alert app", "model": model})]
+    assert app.session_state["result"].model == model
+    assert any("Generated with" in caption.value for caption in app.caption)
+
+
+def test_clear_resets_form_preview_and_cost_without_sending_request(backend):
+    app = AppTest.from_file(str(APP)).run()
+    app.text_area(key="prompt").set_value("First request")
+    submit(app)
+    assert app.metric[0].value == "$0.024200"
+    app.radio(key="device").set_value("Mobile").run()
+    assert app.metric[0].value == "$0.024200"
+    app.selectbox(key="selected_model").select("haiku-5.5")
+    app.button(key="clear_workspace").click().run()
+    assert not app.exception
+    assert app.text_area(key="prompt").value == ""
+    assert app.selectbox(key="selected_model").value == "sonnet-5.5"
+    assert app.session_state["result"] is None
+    assert app.metric[0].value == "$0.000000"
+    assert len(backend["requests"]) == 1
+    app.text_area(key="prompt").set_value("Second request")
+    submit(app)
+    assert app.metric[0].value == "$0.024200"
+    assert app.radio(key="device").value == "Desktop"
+    assert len(backend["requests"]) == 2
+
+
+def test_clear_removes_validation_error_and_unsent_prompt():
+    app = AppTest.from_file(str(APP)).run()
+    submit(app)
+    assert app.error
+    app.text_area(key="prompt").set_value("An unsent brief")
+    app.button(key="clear_workspace").click().run()
+    assert not app.exception
+    assert not app.error
+    assert app.text_area(key="prompt").value == ""
+    assert app.metric[0].value == "$0.000000"

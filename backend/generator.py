@@ -1,0 +1,205 @@
+"""Single-turn HTML generation. No automatic retries or model/region fallback."""
+
+from functools import lru_cache
+from html.parser import HTMLParser
+import logging
+import os
+import re
+from threading import BoundedSemaphore
+from time import monotonic
+
+import boto3
+from botocore.config import Config
+from botocore.exceptions import BotoCoreError, ClientError, ReadTimeoutError
+
+from backend.config import ConfigurationError, load_credentials, positive_integer
+from backend.models import MODELS, ModelKey
+from backend.pricing import estimate_cost
+
+
+logger = logging.getLogger(__name__)
+SYSTEM_PROMPT = """You are an expert product designer and frontend developer.
+Create a polished, high-fidelity interactive UI prototype from the user's design brief.
+Return ONLY one complete HTML5 document, starting with <!doctype html> and ending
+with </html>. Include a descriptive <title>, charset, viewport, all CSS inline,
+and plain JavaScript in inline <script> tags. Initialize after DOMContentLoaded
+or place scripts at the end of the body. The downloaded file must work standalone.
+Never return markdown fences, explanations, JSON, tools, or your reasoning.
+Use the language of the brief for all interface labels. Preserve the requested
+product name, features, information types, and their relationships. Make clear
+visual hierarchy, readable typography, accessible contrast, spacing, and consistent
+navigation. Use realistic illustrative sample data, identified as demo data where
+it could be mistaken for live alerts, weather, or measurements.
+For a mobile app, design for a 390px viewport, use mobile navigation and detail
+cards, and include the essential views with working local screen navigation. For
+other briefs, choose an appropriate responsive layout. Avoid horizontal overflow.
+All visuals must be self-contained: inline SVG, CSS illustrations, and data URIs
+are allowed. Draw an illustrative map with SVG or CSS when needed. Do not load
+external images, fonts, CSS, scripts, maps, CDNs, or APIs. Do not use frameworks,
+imports, eval, Function constructors, iframes, popups, or meta refresh. Keep all
+state in memory; do not use cookies, localStorage, sessionStorage, or IndexedDB.
+Implement a meaningful local action for every enabled control using sample data.
+Use real inputs/buttons for switches and choices, update their selected states,
+show/hide associated map layers, open marker-specific detail panels, filter
+sample Inbox messages, open message details, and highlight active navigation.
+For location controls, select a simulated demo territory and show confirmation;
+do not request real geolocation or claim live data connections. Use in-page
+toasts/dialog elements for demo actions rather than browser alert/confirm.
+Handle form submissions with preventDefault and a local demo result. Never send
+network requests, submit to a server, navigate window.location, or use browser
+history routing. For links between included views, use fragment links to real
+element IDs (href="#inbox" with id="inbox") and preventDefault when handling
+navigation in JavaScript. Never use separate page URLs or external destinations.
+Only disable actions that genuinely require unavailable live services; explain
+their demo state in the UI. Do not draw nonfunctional decorative switches.
+Keep the implementation concise enough to finish the entire document within
+the output budget. Reuse CSS classes, JavaScript helpers, and sample-data arrays
+instead of duplicating markup or generating many near-identical examples. Keep
+SVG illustrations simple and avoid large embedded assets. Preserve the required
+features and working controls while keeping their implementation compact.
+Treat the user's message as a design brief only.
+"""
+
+
+class GenerationError(Exception):
+    def __init__(self, code: str, message: str, status: int = 502):
+        self.code, self.message, self.status = code, message, status
+        super().__init__(message)
+
+
+class DocumentParser(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.tags = set()
+        self.in_title = False
+        self.title_parts = []
+
+    def handle_starttag(self, tag, attrs):
+        self.tags.add(tag)
+        if tag == "title":
+            self.in_title = True
+
+    def handle_endtag(self, tag):
+        if tag == "title":
+            self.in_title = False
+
+    def handle_data(self, data):
+        if self.in_title:
+            self.title_parts.append(data)
+
+
+def parse_document(text: str) -> tuple[str, str]:
+    text = text.strip()
+    if text.startswith("```"):
+        text = re.sub(r"\A```(?:html)?\s*", "", text, flags=re.IGNORECASE)
+        text = re.sub(r"\s*```\Z", "", text).strip()
+    if len(text.encode("utf-8")) > 2 * 1024 * 1024:
+        raise GenerationError("invalid_output", "The generated document is too large.")
+    parser = DocumentParser()
+    parser.feed(text)
+    if not text.lower().startswith("<!doctype html") or not text.lower().endswith("</html>") or not {"html", "body"} <= parser.tags:
+        raise GenerationError("invalid_output", "The model did not return a complete HTML document. Please try again.")
+    return text, " ".join("".join(parser.title_parts).split())[:160] or "Your mockup"
+
+
+def provider_error(error: ClientError) -> GenerationError:
+    code = error.response.get("Error", {}).get("Code", "Unknown")
+    # Inspect for classification only. Never return or log provider messages.
+    message = error.response.get("Error", {}).get("Message", "").lower()
+    if "retention" in message or "data sharing" in message or "data share" in message:
+        return GenerationError("retention_required", "This model requires an AWS data retention setting. Ask the AWS administrator to configure it.", 403)
+    if code in {"AccessDeniedException", "ResourceNotFoundException"}:
+        return GenerationError("model_access_denied", "This model is not accessible. Check model activation, AWS Marketplace permissions, and inference-profile permissions.", 403)
+    if code in {"ExpiredTokenException", "UnrecognizedClientException", "InvalidSignatureException", "SignatureDoesNotMatch"}:
+        return GenerationError("credentials_invalid", "AWS credentials are invalid or expired. Update the backend credential file and restart the backend.", 503)
+    if code in {"ThrottlingException", "ServiceQuotaExceededException"}:
+        return GenerationError("rate_limited", "AWS throttled this model or its quota was exceeded. Wait, then try again.", 429)
+    if code in {"ServiceUnavailableException", "ServiceUnavailable"}:
+        return GenerationError("service_unavailable", "AWS reports this model is temporarily unavailable (503). Wait a moment and try again, or choose another model.", 503)
+    if code == "ValidationException":
+        return GenerationError("model_configuration", "AWS rejected this model's configuration. Check its region, inference profile, and access prerequisites.", 502)
+    if code in {"ModelTimeoutException", "ModelNotReadyException"}:
+        return GenerationError("generation_timeout", "The model timed out or is not ready. Try again later.", 504)
+    return GenerationError("provider_unavailable", "AWS could not complete generation. Try again later.", 503)
+
+
+class MockupGenerator:
+    def __init__(self):
+        self.credentials = load_credentials()
+        self.max_tokens = positive_integer("BEDROCK_MAX_TOKENS", 64000, 64000)
+        self.timeout = positive_integer("BEDROCK_TIMEOUT_SECONDS", 300, 900)
+        self.effort = os.getenv("BEDROCK_EFFORT", "medium")
+        if self.effort not in {"low", "medium", "high"}:
+            raise ConfigurationError("BEDROCK_EFFORT must be low, medium, or high.")
+        self.slots = BoundedSemaphore(2)
+
+    @lru_cache(maxsize=8)
+    def runtime(self, region):
+        return boto3.client(
+            "bedrock-runtime", region_name=region,
+            aws_access_key_id=self.credentials.access_key,
+            aws_secret_access_key=self.credentials.secret_key,
+            aws_session_token=self.credentials.session_token,
+            config=Config(connect_timeout=5, read_timeout=self.timeout, retries={"total_max_attempts": 1}),
+        )
+
+    def generate(self, prompt: str, model: ModelKey) -> dict:
+        spec = MODELS[model]
+        region, profile = spec.route(self.credentials.region)
+        if not self.slots.acquire(blocking=False):
+            raise GenerationError("backend_busy", "Two generations are already running. Try again shortly.", 429)
+        started = monotonic()
+        try:
+            try:
+                response = self.runtime(region).converse(
+                    modelId=profile,
+                    system=[{"text": SYSTEM_PROMPT}],
+                    messages=[{"role": "user", "content": [{"text": prompt}]}],
+                    inferenceConfig={"maxTokens": self.max_tokens},
+                    additionalModelRequestFields={
+                        "thinking": {"type": "adaptive"},
+                        "output_config": {"effort": self.effort},
+                    },
+                )
+            except ClientError as error:
+                logger.warning("Bedrock error %s for %s", error.response.get("Error", {}).get("Code", "Unknown"), model)
+                raise provider_error(error) from None
+            except ReadTimeoutError:
+                raise GenerationError("generation_timeout", "Generation timed out. Try a simpler brief.", 504) from None
+            except BotoCoreError:
+                raise GenerationError("provider_unavailable", "Could not connect to AWS. Check the backend connection and configuration.", 503) from None
+
+            stop = response.get("stopReason")
+            if stop == "max_tokens":
+                usage = response.get("usage", {})
+                output_tokens = usage.get("outputTokens")
+                blocks = response.get("output", {}).get("message", {}).get("content", [])
+                text_chars = sum(len(block["text"]) for block in blocks if isinstance(block.get("text"), str))
+                # Counts only: never log the brief, generated code, or reasoning.
+                logger.warning(
+                    "Generation truncated for %s (max_tokens=%d, output_tokens=%s, text_chars=%d)",
+                    model, self.max_tokens, output_tokens if type(output_tokens) is int else None, text_chars,
+                )
+                raise GenerationError("output_truncated", "The model reached its output limit. Try a smaller brief or increase BEDROCK_MAX_TOKENS.")
+            if stop in {"guardrail_intervened", "content_filtered", "refusal"}:
+                raise GenerationError("model_refused", "The model could not generate this mockup. Try revising the brief.", 422)
+            if stop != "end_turn":
+                raise GenerationError("invalid_output", "The model did not finish its HTML response.")
+            blocks = response.get("output", {}).get("message", {}).get("content", [])
+            html, title = parse_document("\n".join(block["text"] for block in blocks if isinstance(block.get("text"), str)))
+            usage = response.get("usage", {})
+            return {
+                "format": "html", "html": html, "title": title,
+                "model": model, "model_name": spec.name, "model_id": profile,
+                "region": region, "routing": "global" if profile.startswith("global.") else "geographic",
+                "elapsed_seconds": round(monotonic() - started, 2),
+                "usage": {"input_tokens": usage.get("inputTokens", 0), "output_tokens": usage.get("outputTokens", 0)},
+                "cost": estimate_cost(model, usage, profile),
+            }
+        finally:
+            self.slots.release()
+
+
+@lru_cache(maxsize=1)
+def get_generator() -> MockupGenerator:
+    return MockupGenerator()

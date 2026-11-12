@@ -1,0 +1,10 @@
+aws_credentials.json
+**/aws_credentials.json
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+/codex_helper/

@@ -1,0 +1,171 @@
+"""HTTP boundary: the frontend never reads AWS credentials or calls AWS."""
+
+from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
+from http.client import HTTPException
+import json
+import math
+import os
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlsplit
+from urllib.request import Request, urlopen
+
+
+MAX_PROMPT_CHARS = 8_000
+MAX_RESPONSE_BYTES = 5 * 1024 * 1024
+MODEL_NAMES = {
+    "sonnet-5.5": "Sonnet 5.5",
+    "opus-5.5": "Opus 5.5",
+    "haiku-5.5": "Haiku 5.5",
+    "fable-5.2": "Fable 5.2",
+}
+ERROR_MESSAGES = {
+    "model_access_denied": "This model is not accessible in AWS. Check model activation, Marketplace permissions, and inference-profile access.",
+    "retention_required": "This model requires an AWS data retention setting. Ask the AWS administrator to configure it.",
+    "credentials_invalid": "AWS credentials are invalid or expired. Update the backend credential file and restart the backend.",
+    "backend_configuration": "The backend's AWS configuration is invalid. Check its credential file and environment settings.",
+    "model_configuration": "AWS rejected this model's configuration. Check its region, profile, and access prerequisites.",
+    "rate_limited": "AWS throttled this model or its quota was exceeded. Wait, then try again.",
+    "generation_timeout": "Generation timed out. Try again with a simpler brief.",
+    "output_truncated": "The model exhausted its token budget (reasoning plus HTML) before finishing. Ask for a more compact prototype with fewer sample items, or choose another model.",
+    "model_refused": "The model could not generate this mockup. Try revising your brief.",
+    "invalid_output": "The model did not return a complete HTML mockup. Please try again.",
+    "provider_unavailable": "AWS could not complete generation. Please try again later.",
+    "service_unavailable": "AWS reports this model is temporarily unavailable (503). Wait a moment and try again, or choose another model.",
+    "backend_busy": "Two generations are already running. Try again shortly.",
+}
+
+
+class ApiError(Exception):
+    """A connection or response problem safe to display to the user."""
+
+
+@dataclass(frozen=True)
+class CostEstimate:
+    total_usd: Decimal
+    input_usd: Decimal
+    output_usd: Decimal
+    input_tokens: int
+    output_tokens: int
+
+
+@dataclass(frozen=True)
+class MockupResult:
+    html: str
+    title: str = "Your mockup"
+    model: str = ""
+    elapsed_seconds: float = 0
+    cost: CostEstimate | None = None
+
+
+def parse_cost(payload: dict) -> CostEstimate | None:
+    cost, usage = payload.get("cost"), payload.get("usage")
+    if not isinstance(cost, dict) or not isinstance(usage, dict):
+        return None
+    if cost.get("currency") != "USD" or cost.get("is_estimate") is not True:
+        return None
+    tokens = [usage.get("input_tokens"), usage.get("output_tokens")]
+    if any(type(count) is not int or count < 0 for count in tokens):
+        return None
+    try:
+        total, input_cost, output_cost = (Decimal(str(cost[name])) for name in ("total_usd", "input_usd", "output_usd"))
+        if any(not amount.is_finite() or amount < 0 for amount in (total, input_cost, output_cost)):
+            return None
+        if abs(total - input_cost - output_cost) > Decimal("0.00000001"):
+            return None
+    except (KeyError, InvalidOperation, ValueError):
+        return None
+    return CostEstimate(total, input_cost, output_cost, tokens[0], tokens[1])
+
+
+def validate_prompt(prompt: str) -> str:
+    cleaned = prompt.strip()
+    if not cleaned:
+        raise ApiError("Describe your mockup before generating a preview.")
+    if len(cleaned) > MAX_PROMPT_CHARS:
+        raise ApiError(f"Keep your prompt under {MAX_PROMPT_CHARS:,} characters.")
+    return cleaned
+
+
+def generate_mockup(prompt: str, model: str = "sonnet-5.5") -> MockupResult:
+    """Make exactly one request using configuration from the server environment."""
+    prompt = validate_prompt(prompt)
+    if model not in MODEL_NAMES:
+        raise ApiError("Choose one of the supported Claude models.")
+    base_url = os.getenv("BACKEND_URL", "http://localhost:8000").rstrip("/")
+    try:
+        parsed = urlsplit(base_url)
+        valid_url = (
+            parsed.scheme in {"http", "https"}
+            and parsed.hostname
+            and not parsed.username
+            and not parsed.password
+            and not parsed.query
+            and not parsed.fragment
+        )
+    except ValueError:
+        valid_url = False
+    if not valid_url:
+        raise ApiError("The backend address is invalid. Check BACKEND_URL.")
+
+    try:
+        timeout = float(os.getenv("BACKEND_TIMEOUT_SECONDS", "330"))
+        if not math.isfinite(timeout) or timeout <= 0:
+            raise ValueError
+    except ValueError:
+        raise ApiError("BACKEND_TIMEOUT_SECONDS must be a positive number.") from None
+
+    request = Request(
+        f"{base_url}/api/mockups",
+        data=json.dumps({"prompt": prompt, "model": model}).encode("utf-8"),
+        headers={"Content-Type": "application/json", "Accept": "application/json"},
+        method="POST",
+    )
+    try:
+        with urlopen(request, timeout=timeout) as response:
+            raw = response.read(MAX_RESPONSE_BYTES + 1)
+    except HTTPError as exc:
+        try:
+            error_payload = json.loads(exc.read(16 * 1024))
+            error_code = error_payload.get("error", {}).get("code")
+        except (ValueError, AttributeError, OSError):
+            error_code = None
+        if isinstance(error_code, str) and error_code in ERROR_MESSAGES:
+            raise ApiError(f"{MODEL_NAMES[model]}: {ERROR_MESSAGES[error_code]}") from None
+        messages = {
+            400: "The backend could not accept this prompt. Try rephrasing it.",
+            401: "The backend requires authentication. Check its configuration.",
+            403: "The backend denied this request. Check its access configuration.",
+            404: "The mockup endpoint is unavailable. Check the backend address.",
+            422: "The backend rejected this prompt. Try a different description.",
+            429: "Too many requests. Wait a moment, then try again.",
+            503: "The generation service is temporarily unavailable. Try again shortly.",
+            504: "Generation took too long. Try a shorter prompt.",
+        }
+        raise ApiError(messages.get(exc.code, "Generation failed on the backend. Please try again.")) from None
+    except (TimeoutError, URLError, OSError, HTTPException):
+        raise ApiError(
+            "Could not reach the backend, or the request timed out. "
+            "Check that it is running, then try again."
+        ) from None
+
+    if len(raw) > MAX_RESPONSE_BYTES:
+        raise ApiError("The backend response is too large to preview.")
+    try:
+        payload = json.loads(raw)
+    except (ValueError, UnicodeDecodeError):
+        raise ApiError("The backend returned an invalid JSON response.") from None
+    if not isinstance(payload, dict) or payload.get("format") != "html":
+        raise ApiError("The backend must return a mockup in HTML format.")
+    if payload.get("model") != model:
+        raise ApiError("The backend returned a result for a different or unspecified model.")
+    html = payload.get("html")
+    if not isinstance(html, str) or not html.strip():
+        raise ApiError("The backend returned an empty or invalid HTML mockup.")
+    title = payload.get("title", "Your mockup")
+    if not isinstance(title, str) or not title.strip():
+        title = "Your mockup"
+    elapsed = payload.get("elapsed_seconds", 0)
+    if not isinstance(elapsed, (int, float)) or not math.isfinite(elapsed) or elapsed < 0:
+        elapsed = 0
+    return MockupResult(html=html, title=title.strip()[:160], model=model, elapsed_seconds=elapsed, cost=parse_cost(payload))

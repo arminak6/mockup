@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Forma — Make room for better work</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #faf9f5; color: #21372b; font-family: Arial, sans-serif; }
+    header { padding: 24px 7%; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #e7e8dc; }
+    .brand { font-size: 23px; font-weight: 800; letter-spacing: -1px; }
+    nav { display: flex; gap: 24px; align-items: center; font-size: 12px; }
+    a { color: inherit; text-decoration: none; }
+    .nav-cta { padding: 9px 14px; border: 1px solid #bcc4b3; border-radius: 5px; }
+    main { padding: 45px 7% 32px; display: grid; grid-template-columns: 1.1fr 1fr; gap: 34px; align-items: center; }
+    .eyebrow { font-size: 10px; letter-spacing: 2px; font-weight: 700; color: #6b7d59; }
+    h1 { font-family: Georgia, serif; font-weight: 400; font-size: clamp(38px, 5.5vw, 62px); line-height: 1.04; letter-spacing: -2px; margin: 18px 0; }
+    h1 em { color: #6c805b; font-weight: 400; }
+    .description { color: #758072; font-size: 13px; line-height: 1.7; max-width: 290px; }
+    .cta { display: inline-block; background: #294d39; color: #fff; padding: 13px 19px; border-radius: 5px; margin: 14px 0; font-size: 12px; }
+    .note { color: #8c9488; font-size: 10px; }
+    .art { min-height: 280px; border-radius: 110px 110px 10px 10px; background: #e6e9db; position: relative; overflow: hidden; display: grid; place-items: center; }
+    .art::before { content: ''; position: absolute; height: 210px; width: 210px; border: 1px solid #c7cfb7; border-radius: 50%; top: 30px; right: -65px; }
+    .card { width: 80%; border: 1px solid #e3e7d9; border-radius: 9px; background: #fffefa; padding: 21px; z-index: 1; box-shadow: 0 15px 35px #52683b12; transform: rotate(-5deg); }
+    .card-label { font-size: 9px; color: #858c7f; letter-spacing: 1px; }
+    .card-title { font-family: Georgia, serif; font-size: 23px; margin: 12px 0 20px; }
+    .task { padding: 10px 0; border-top: 1px solid #eef0e8; display: flex; gap: 10px; font-size: 10px; align-items: center; }
+    .check { width: 13px; height: 13px; border-radius: 4px; background: #dfe9cc; }
+    .check.empty { border: 1px solid #dfe3d6; background: transparent; }
+    .tag { margin-left: auto; color: #6d805a; font-size: 9px; }
+    footer { margin: 10px 7% 28px; border-top: 1px solid #e4e7db; padding-top: 22px; display: flex; flex-wrap: wrap; gap: 25px; color: #87917c; font-size: 10px; align-items: center; }
+    .wordmark { color: #69785f; font-family: Georgia, serif; font-weight: 700; font-size: 17px; }
+    @media (max-width: 540px) {
+      header { padding: 20px 6%; } nav .nav-link { display: none; }
+      main { grid-template-columns: 1fr; padding: 30px 6%; gap: 24px; }
+      h1 { font-size: 48px; } .art { min-height: 260px; }
+      footer { margin: 0 6% 25px; gap: 18px; }
+    }
+  </style>
+</head>
+<body>
+  <header><a class="brand" href="#">forma<span style="color:#9aaa73">.</span></a><nav aria-label="Main navigation"><a class="nav-link" href="#features">Features</a><a class="nav-link" href="#features">Our approach</a><a class="nav-cta" href="#start">Get started ↗</a></nav></header>
+  <main>
+    <section id="start"><div class="eyebrow">A LITTLE SPACE. A LOT OF POSSIBILITY.</div><h1>Make room<br>for <em>better work.</em></h1><p class="description">A calmer place for your projects, ideas, and everything in between. Find your focus with Forma.</p><a class="cta" href="#features">Find your flow &nbsp; ↗</a><div class="note">Free to start. Space to grow.</div></section>
+    <section class="art" aria-label="Example project planner"><div class="card"><div class="card-label">YOUR SPACE, SIMPLIFIED</div><div class="card-title">Good things ahead.</div><div class="task"><span class="check"></span> A fresh perspective <span class="tag">Done</span></div><div class="task"><span class="check"></span> Room for the big ideas <span class="tag">Done</span></div><div class="task"><span class="check empty"></span> Your next great thing <span class="tag">Up next</span></div></div></section>
+  </main>
+  <footer id="features"><span>A little less busy. A little more you.</span><span class="wordmark">layers</span><span class="wordmark">Capsule</span><span class="wordmark">Quotient</span></footer>
+</body>
+</html>

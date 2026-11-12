@@ -1,0 +1,199 @@
+﻿# Mockup Studio backend
+
+FastAPI accepts a single design brief and a model choice, calls AWS Bedrock
+Converse once, and returns a complete HTML/CSS/JavaScript prototype. The UI previews and
+downloads that document. There is no chat history, database, or generated-file
+storage in the application.
+
+Generation instructions request plain inline JavaScript with working local
+navigation, toggles, filters, detail panels, and forms using sample data. State
+stays in memory; no frameworks, external assets, APIs, storage, or real
+geolocation are needed. Location controls simulate a demo territory selection.
+Only actions requiring unavailable live services should be disabled and explained.
+
+The frontend runs generated code in an opaque-origin nested sandbox with
+`allow-scripts allow-forms`, without `allow-same-origin`. Trusted CSP policies
+block network requests and external frame navigation. A fixed `about:srcdoc`
+base keeps fragment links local while preserving their attributes for scripts.
+Original HTML is returned and downloaded unchanged. Older static results need
+regeneration; this change does not automatically implement missing event handlers.
+
+## Endpoints
+
+- `GET /health`: HTTP liveness; no AWS calls and no guarantee of model access.
+- `GET /api/models`: the four allowed model keys and names; no AWS calls.
+- `POST /api/mockups`: generate with the selected model.
+- `GET /docs`: interactive OpenAPI documentation.
+
+Request:
+
+```json
+{
+  "prompt": "Crea un mockup mobile BEALERT con mappa, EPoI, meteo e Inbox.",
+  "model": "sonnet-5.5"
+}
+```
+
+The prompt is trimmed and must contain 1-8,000 characters. Model defaults to
+`sonnet-5.5`; unknown models and extra request fields receive HTTP 422.
+
+Successful response:
+
+```json
+{
+  "format": "html",
+  "title": "BEALERT",
+  "html": "<!doctype html><html><head><title>BEALERT</title></head><body>...</body></html>",
+  "model": "sonnet-5.5",
+  "model_name": "Claude Sonnet 5.5",
+  "model_id": "eu.anthropic.claude-sonnet-5-5",
+  "region": "eu-central-1",
+  "routing": "geographic",
+  "elapsed_seconds": 15.2,
+  "usage": {"input_tokens": 700, "output_tokens": 4000},
+  "cost": {
+    "currency": "USD",
+    "is_estimate": true,
+    "input_usd": "0.00154000",
+    "output_usd": "0.04400000",
+    "total_usd": "0.04554000",
+    "input_rate_per_million": "2.2000",
+    "output_rate_per_million": "11.0000",
+    "rates_as_of": "2026-11-11"
+  }
+}
+```
+
+Usage is the token count reported by AWS. The optional `cost` object estimates
+standard inference cost in USD; decimal amounts are JSON strings to retain
+precision. It is null if usage counters are missing or cache usage is present.
+Reasoning blocks are excluded from the HTML response, but reasoning tokens are
+already included in AWS output-token usage and therefore in the estimate.
+Truncated, refused,
+or incomplete output is an error rather than a successful preview.
+
+`backend/pricing.py` maintains the rate snapshot and applies the inference
+profile's routing multiplier (global 1.0, geographic 1.1). Base input/output
+rates per million tokens are Sonnet 2/10 USD, Opus 4/20 USD, Haiku 0.10/0.50 USD,
+and Fable 8/40 USD. Haiku's higher tier is applied above 100,000 input tokens.
+Refresh the table when published rates change. See
+[model pricing](https://platform.claude.com/docs/en/about-claude/pricing) and
+[AWS Bedrock pricing](https://aws.amazon.com/bedrock/pricing/).
+The estimate excludes taxes, discounts, hosting, and unsuccessful requests;
+it is not a billing total. No additional AWS calls are made to calculate costs.
+
+Errors use `{"error":{"code":"...","message":"..."}}`. Important codes:
+`model_access_denied`, `retention_required`, `credentials_invalid`,
+`model_configuration`, `rate_limited`, `generation_timeout`, `output_truncated`,
+`model_refused`, `invalid_output`, `backend_configuration`, `service_unavailable`, and `backend_busy`.
+Provider error messages and credentials are never returned. The frontend maps
+these codes to fixed, actionable messages.
+
+`service_unavailable` specifically means AWS returned HTTP 503
+(`ServiceUnavailableException`), indicating transient provider demand/capacity.
+The UI suggests waiting and manually retrying or selecting another model. This
+does not trigger an automatic model switch, region change, or paid retry.
+
+## Models and routing
+
+With the existing Frankfurt configuration, defaults are:
+
+| UI choice / API key | Bedrock inference profile |
+| --- | --- |
+| `sonnet-5.5` | `eu.anthropic.claude-sonnet-5-5` |
+| `opus-5.5` | `eu.anthropic.claude-opus-5-5` |
+| `haiku-5.5` | `eu.anthropic.claude-haiku-5-5` |
+| `fable-5.2` | `global.anthropic.claude-fable-5-2` |
+
+There is no automatic model or region fallback. Explicit server settings
+`BEDROCK_SONNET_REGION` and `BEDROCK_SONNET_PROFILE_ID` can override routing;
+equivalent `OPUS`, `HAIKU`, and `FABLE` settings are supported. Profile overrides
+must reference the same selected model. These variables are passed by Compose
+and can be set in root `.env`. Changes require recreating the backend container.
+
+EU and US source regions select their geographic prefix by default for the
+first three models. Other source regions select global profiles unless
+explicitly overridden. Not all profiles exist in every source region; check
+AWS's current catalogue when changing region. Fable defaults to global routing.
+
+## AWS credentials and access
+
+The existing root `aws_credentials.json` is read only by the backend. Supported
+fields are `aws_access_key_id`, `aws_secret_access_key`, optional
+`aws_session_token`, and `region_name` or `region`. Standard uppercase AWS key
+names and STS `AccessKeyId` / `SecretAccessKey` / `SessionToken` are also accepted.
+`AWS_REGION` overrides the file's region when explicitly set.
+
+Docker mounts this file read-only at `/run/secrets/aws_credentials.json`; it is
+excluded from both image build contexts and from version control. For local
+Python runs, the default file is at the repository root. Override its location
+with `AWS_CREDENTIALS_FILE`. Restart the backend after rotating credentials,
+including expired temporary session tokens.
+
+The caller needs `bedrock:InvokeModel` on the selected inference profiles and
+their destination foundation models. First use can also require AWS Marketplace
+permissions and Anthropic's first-time use-case submission. See
+[AWS model access](https://docs.aws.amazon.com/bedrock/latest/userguide/model-access.html).
+
+Fable additionally requires an AWS review retention opt-in. Prompts and outputs
+may be retained for up to 30 days. On 2026-11-11, with the user's approval, the
+Frankfurt account mode was changed from `inherit` to `aws_review`. AWS applies
+retention per model; this permission does not force the other three models to
+retain traffic or change their normal data-handling rules. The UI selects a
+model only, without rewriting account settings on each request.
+
+If retention permission is later removed, the application reports
+`retention_required`. The application itself does **not** alter account-level
+retention or IAM settings. See
+[Fable's model requirements](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-fable-5-2.html)
+and [AWS retention controls](https://docs.aws.amazon.com/bedrock/latest/userguide/data-retention.html).
+
+## Runtime controls
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `BEDROCK_MAX_TOKENS` | `64000` | Output budget, including model reasoning; maximum `64000` |
+| `BEDROCK_TIMEOUT_SECONDS` | `300` | AWS read timeout; maximum `900` |
+| `BEDROCK_EFFORT` | `medium` | `low`, `medium`, or `high` adaptive effort |
+
+Sampling parameters are omitted for compatibility with the four models. There
+are no automatic inference retries. At most two generations run concurrently
+per backend process; excess requests receive HTTP 429. Keep the frontend timeout
+longer than the backend read timeout. Local-only HTTP ports are published by
+Compose; add authentication and deployment controls before exposing it remotely.
+
+The output budget includes reasoning and HTML combined. A detailed mockup can
+hit this limit before the HTML is complete; the backend then reports
+`output_truncated`. The default was increased to 64,000 after Opus reached the
+earlier 16,000 limit and Haiku subsequently reached the 32,000 setting. Existing
+explicit environment overrides still take precedence. Generation instructions
+favor reusable code and simple SVG to avoid unnecessary output growth while
+preserving the requested features. Charges depend on tokens actually generated.
+No automatic continuation or paid retry is performed, and incomplete HTML is
+never presented as a successful result.
+
+Truncation warnings log only the model key, configured budget, returned output
+token count, and visible-text character count. They never log the prompt,
+generated code, or model reasoning. AWS documents that Haiku's thinking counts
+toward this shared output budget; see
+[adaptive thinking](https://docs.aws.amazon.com/bedrock/latest/userguide/claude-messages-adaptive-thinking.html)
+and [Haiku's supported limits](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-haiku-5-5.html).
+
+## Run locally
+
+From the repository root in an activated Python 3.10+ environment:
+
+```sh
+python -m pip install -r backend/requirements.txt
+python -m uvicorn backend.app:app --host 127.0.0.1 --port 8000
+```
+
+## Verification snapshot - 2026-11-11
+
+Real requests through Docker generated HTML successfully with all four models.
+The full BEALERT brief was verified with Sonnet; shorter example briefs were
+verified with the other models. Fable initially returned `retention_required`.
+After the approved Frankfurt `aws_review` opt-in, a Fable request completed with
+HTTP 200 and returned HTML, usage, and a cost estimate. No IAM changes were made.
+Ignored QA outputs are under `codex_helper/live_checks/` and
+`codex_helper/fable_activation/`, not application history.
