@@ -98,3 +98,96 @@ def test_clear_removes_validation_error_and_unsent_prompt():
     assert not app.error
     assert app.text_area(key="prompt").value == ""
     assert app.metric[0].value == "$0.000000"
+
+
+ORIGINAL = '<!doctype html><html><head><title>Test design</title></head><body><button id="save">Save</button><p>Keep me</p></body></html>'
+CHANGED = ORIGINAL.replace('id="save"', 'id="save" style="background:green"')
+SELECTION = {"selector": "#save", "tag": "button", "text": "Save", "html": '<button id="save">Save</button>'}
+
+
+def start_editable_app(backend):
+    payload = json.loads(backend["body"])
+    payload["html"] = ORIGINAL
+    backend["body"] = json.dumps(payload).encode()
+    app = AppTest.from_file(str(APP)).run()
+    app.text_area(key="prompt").set_value("A simple app")
+    submit(app)
+    app.session_state["selection"] = dict(SELECTION)
+    app.run()
+    return app, payload
+
+
+def test_edit_proposal_accept_undo_preserve_cost_and_never_generate_on_review(backend):
+    app, payload = start_editable_app(backend)
+    payload["html"] = CHANGED
+    payload["model"] = "haiku-5.5"
+    payload["cost"] = {**payload["cost"], "input_usd": "0.00280000", "output_usd": "0.02800000", "total_usd": "0.03080000"}
+    backend["body"] = json.dumps(payload).encode()
+    app.selectbox(key="edit_model").select("haiku-5.5")
+    app.text_area(key="edit_instruction").set_value("Make it green")
+    next(button for button in app.button if button.label == "Propose changes").click().run()
+    assert not app.exception
+    assert app.session_state["result"].html == ORIGINAL
+    assert app.session_state["pending_result"].html == CHANGED
+    assert app.metric[0].value == "$0.030800"
+    assert backend["requests"][-1] == ("/api/mockups/edits", {
+        "source_html": ORIGINAL, "selection": SELECTION, "instruction": "Make it green", "model": "haiku-5.5",
+    })
+    app.button(key="accept_changes").click().run()
+    assert not app.exception
+    assert app.session_state["result"].html == CHANGED
+    assert app.session_state["pending_result"] is None
+    app.button(key="undo_changes").click().run()
+    assert not app.exception
+    assert app.session_state["result"].html == ORIGINAL
+    assert not app.session_state["undo_stack"]
+    assert app.metric[0].value == "$0.030800"
+    assert len(backend["requests"]) == 2
+
+
+def test_undo_discards_unaccepted_proposal_and_clear_removes_editor_state(backend):
+    app, payload = start_editable_app(backend)
+    payload["html"] = CHANGED
+    backend["body"] = json.dumps(payload).encode()
+    app.text_area(key="edit_instruction").set_value("Make it green")
+    next(button for button in app.button if button.label == "Propose changes").click().run()
+    assert not app.exception
+    app.button(key="undo_changes").click().run()
+    assert app.session_state["result"].html == ORIGINAL
+    assert app.session_state["pending_result"] is None
+    assert not app.session_state["undo_stack"]
+    assert len(backend["requests"]) == 2
+    app.button(key="clear_workspace").click().run()
+    assert not app.exception
+    assert app.session_state["result"] is None
+    assert app.session_state["selection"] is None
+    assert not app.session_state["undo_stack"]
+    assert app.metric[0].value == "$0.000000"
+    assert len(backend["requests"]) == 2
+
+
+def test_failed_edit_keeps_accepted_html_and_shows_unknown_request_cost(backend):
+    app, _ = start_editable_app(backend)
+    backend["status"] = 503
+    app.text_area(key="edit_instruction").set_value("Make it green")
+    next(button for button in app.button if button.label == "Propose changes").click().run()
+    assert not app.exception
+    assert app.error
+    assert app.session_state["result"].html == ORIGINAL
+    assert app.session_state["pending_result"] is None
+    assert app.metric[0].value == "Unavailable"
+    assert len(backend["requests"]) == 2
+
+
+def test_local_validation_keeps_latest_cost_and_does_not_send_a_request(backend):
+    app, _ = start_editable_app(backend)
+    app.text_area(key="edit_instruction").set_value(" ")
+    next(button for button in app.button if button.label == "Propose changes").click().run()
+    assert not app.exception
+    assert app.error
+    assert app.metric[0].value == "$0.024200"
+    app.text_area(key="prompt").set_value("")
+    submit(app)
+    assert app.metric[0].value == "$0.024200"
+    assert app.session_state["result"].html == ORIGINAL
+    assert len(backend["requests"]) == 1

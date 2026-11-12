@@ -10,6 +10,8 @@ navigation, toggles, filters, detail panels, and forms using sample data. State
 stays in memory; no frameworks, external assets, APIs, storage, or real
 geolocation are needed. Location controls simulate a demo territory selection.
 Only actions requiring unavailable live services should be disabled and explained.
+Illustrative SVG maps should use `xMidYMid meet` or a responsive viewBox to keep
+all markers inside short/tall previews, without floating controls covering them.
 
 The frontend runs generated code in an opaque-origin nested sandbox with
 `allow-scripts allow-forms`, without `allow-same-origin`. Trusted CSP policies
@@ -23,6 +25,7 @@ regeneration; this change does not automatically implement missing event handler
 - `GET /health`: HTTP liveness; no AWS calls and no guarantee of model access.
 - `GET /api/models`: the four allowed model keys and names; no AWS calls.
 - `POST /api/mockups`: generate with the selected model.
+- `POST /api/mockups/edits`: propose a targeted edit using the selected model.
 - `GET /docs`: interactive OpenAPI documentation.
 
 Request:
@@ -93,6 +96,45 @@ these codes to fixed, actionable messages.
 (`ServiceUnavailableException`), indicating transient provider demand/capacity.
 The UI suggests waiting and manually retrying or selecting another model. This
 does not trigger an automatic model switch, region change, or paid retry.
+
+## Editing contract
+
+`POST /api/mockups/edits` accepts:
+
+```json
+{
+  "source_html": "<!doctype html><html><body><button id=\"save\">Save</button></body></html>",
+  "selection": {
+    "selector": "#save",
+    "tag": "button",
+    "text": "Save",
+    "html": "<button id=\"save\">Save</button>"
+  },
+  "instruction": "Make only this button green and label it Continue.",
+  "model": "sonnet-5.5"
+}
+```
+
+The response schema, routing, usage/cost calculation, concurrency limits, token
+budget, safe errors, and no-retry rule are the same as generation. Source HTML
+must be a complete document within 2 MiB; instruction is trimmed and limited to
+1–4,000 characters. Selection limits are 2,000 characters for the locator, 80
+for the tag, 500 for text and 16,000 for the DOM snapshot. Extra fields and
+invalid values receive HTTP 422 without model invocation.
+
+The model receives the whole source and selected runtime context, with explicit
+instructions to minimize changes, preserve unrelated IDs/handlers, and return
+the complete updated HTML. A dynamic element can be changed through its source
+template/data rather than by inserting the runtime snapshot. Item additions and
+removals must update the actual data/renderer and visible item count; added map
+points need working details and must fit alongside existing points rather than
+being cropped by SVG slice. Output is probabilistic; preserving every unrelated
+detail cannot be guaranteed.
+
+The backend is stateless: accepting, undoing and maintaining up to ten prior
+versions happen only in the frontend session, with no inference calls. A failed
+edit never overwrites the accepted document. Latest request cost remains visible
+after Accept/Undo; it is not a billing total or a refund calculation.
 
 ## Models and routing
 

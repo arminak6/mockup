@@ -5,15 +5,49 @@ from decimal import Decimal
 
 import streamlit as st
 
-from frontend.api_client import ApiError, MAX_PROMPT_CHARS, MODEL_NAMES, generate_mockup, validate_prompt
+from frontend.api_client import ApiError, MAX_PROMPT_CHARS, MODEL_NAMES, generate_mockup, edit_mockup, valid_selection, validate_prompt
 from frontend.demo import demo_mockup
 from frontend.preview import preview_document
+from frontend.editor_preview import editable_preview, document_revision
+
+
+def clear_selection() -> None:
+    st.session_state.selection = None
+    st.session_state.selecting = False
+    st.session_state.edit_instruction = ""
+
+
+def accept_changes() -> None:
+    proposal = st.session_state.get("pending_result")
+    if proposal is None:
+        return
+    st.session_state.undo_stack = (st.session_state.undo_stack + [st.session_state.result])[-10:]
+    st.session_state.result = proposal
+    st.session_state.pending_result = None
+    clear_selection()
+
+
+def undo_changes() -> None:
+    if st.session_state.get("pending_result") is not None:
+        st.session_state.pending_result = None
+    elif st.session_state.get("undo_stack"):
+        history = list(st.session_state.undo_stack)
+        st.session_state.result = history.pop()
+        st.session_state.undo_stack = history
+    clear_selection()
 
 
 def reset_result() -> None:
     st.session_state.result = None
     st.session_state.result_mode = None
     st.session_state.generation_failed = False
+    st.session_state.pending_result = None
+    st.session_state.undo_stack = []
+    st.session_state.latest_request_cost = None
+    st.session_state.request_cost_unavailable = False
+    st.session_state.has_edit_requests = False
+    st.session_state.editor_identity = None
+    clear_selection()
 
 
 def clear_workspace() -> None:
@@ -46,6 +80,15 @@ st.session_state.setdefault("result", None)
 st.session_state.setdefault("result_mode", None)
 st.session_state.setdefault("prompt", "")
 st.session_state.setdefault("generation_failed", False)
+st.session_state.setdefault("pending_result", None)
+st.session_state.setdefault("undo_stack", [])
+st.session_state.setdefault("selection", None)
+st.session_state.setdefault("selecting", False)
+st.session_state.setdefault("latest_request_cost", st.session_state.result.cost if st.session_state.result else None)
+st.session_state.setdefault("request_cost_unavailable", st.session_state.generation_failed)
+st.session_state.setdefault("has_edit_requests", False)
+if st.session_state.pop("reset_selection_next", False):
+    clear_selection()
 
 st.html('<div class="studio-brand"><span>✳</span> Mockup Studio</div>')
 st.html('<div class="eyebrow">FROM A FEW WORDS TO A FIRST LOOK</div>')
@@ -92,20 +135,29 @@ with prompt_column:
         st.caption("Demo always shows the same example, regardless of your prompt.")
 
     if submitted:
+        request_started = False
         try:
             cleaned = validate_prompt(prompt)
             reset_result()
+            request_started = mode == "Backend API"
             with st.spinner("Loading example…" if mode == "Demo" else "Creating your mockup…"):
                 result = demo_mockup() if mode == "Demo" else generate_mockup(cleaned, selected_model)
             st.session_state.result = result
             st.session_state.result_mode = mode
+            st.session_state.latest_request_cost = result.cost
+            st.session_state.request_cost_unavailable = mode == "Backend API" and result.cost is None
+            st.session_state.edit_model = result.model if result.model in MODEL_NAMES else "sonnet-5.5"
         except ApiError as exc:
-            st.session_state.generation_failed = mode == "Backend API"
+            if request_started:
+                st.session_state.generation_failed = True
+                st.session_state.request_cost_unavailable = True
             st.error(str(exc))
 
 with preview_column:
     st.subheader("02 / Preview")
-    result = st.session_state.result
+    accepted = st.session_state.result
+    proposal = st.session_state.pending_result
+    result = proposal or accepted
     if result is None:
         st.caption("A first look at what's possible.")
         st.html("""<div class="empty-preview"><div class="symbol">✳</div>
@@ -120,35 +172,87 @@ with preview_column:
         # Migrate sessions that were open before Desktop was renamed.
         if st.session_state.get("device") == "Desktop":
             st.session_state.device = "Personalize"
-        device = st.radio("Preview size", ["Personalize", "Mobile"], horizontal=True, key="device")
+        device = st.radio("Preview size", ["Personalize", "Mobile"], horizontal=True, key="device", on_change=clear_selection)
+        can_edit = st.session_state.result_mode == "Backend API"
+        if can_edit:
+            if proposal is not None:
+                st.info("Proposed changes: review the preview, then Accept changes or Undo. Downloads keep the accepted version until you accept.")
+            accept_column, undo_column = st.columns(2)
+            accept_column.button("Accept changes", key="accept_changes", disabled=proposal is None,
+                                 on_click=accept_changes, width="stretch")
+            undo_column.button("Undo", key="undo_changes", disabled=proposal is None and not st.session_state.undo_stack,
+                               on_click=undo_changes, width="stretch",
+                               help="Discard the proposal, or restore the previous accepted version. Up to 10 accepted edits can be undone.")
+        if can_edit and device == "Personalize":
+            st.toggle("Select and edit", key="selecting", disabled=proposal is not None)
+            st.caption("Enable to click and highlight a part of the app. Use Select parent for a larger section. Turn off to interact normally.")
         preview_tab, source_tab = st.tabs(["Preview", "HTML source"])
         with preview_tab:
-            st.iframe(
-                preview_document(result.html, mobile=device == "Mobile"),
-                height="content",
-                alt="Mockup preview with isolated JavaScript interactions",
-            )
+            if can_edit and device == "Personalize":
+                event = editable_preview(result.html, selecting=st.session_state.selecting and proposal is None)
+                if st.session_state.selecting and proposal is None and isinstance(event, dict) and event.get("revision") == document_revision(result.html):
+                    st.session_state.selection = valid_selection(event.get("selection"))
+            else:
+                st.iframe(
+                    preview_document(result.html, mobile=device == "Mobile"),
+                    height="content",
+                    alt="Mockup preview with isolated JavaScript interactions",
+                )
         with source_tab:
             st.code(result.html, language="html", line_numbers=True)
         st.download_button(
-            "Download HTML",
-            data=result.html,
+            "Download accepted HTML" if proposal is not None else "Download HTML",
+            data=accepted.html,
             file_name="mockup-demo.html" if st.session_state.result_mode == "Demo" else "mockup.html",
             mime="text/html",
             on_click="ignore",
         )
         st.caption("JavaScript-enabled preview: interactions use sample data. External network requests and access to the parent app are blocked. Downloads contain the original HTML.")
 
-    if result is not None and result.cost is not None:
-        cost = result.cost
+        if can_edit and device == "Personalize" and proposal is None:
+            selection = st.session_state.selection
+            if selection is not None:
+                st.text(f"Selected <{selection['tag']}>: {selection['text'][:180]}")
+                with st.expander("Selected element"):
+                    st.text(selection["selector"])
+            else:
+                st.caption("Select an element in the preview to describe a change.")
+            with st.form("edit_mockup"):
+                edit_model = st.selectbox("Edit model", list(MODEL_NAMES), key="edit_model",
+                                          format_func=lambda key: MODEL_NAMES[key])
+                instruction = st.text_area("How should this part change?", key="edit_instruction", max_chars=4000,
+                                           placeholder="Make this button green and change its label to Continue.")
+                st.caption("Each proposal is a new model request using the current HTML. Fable uses global routing and up to 30-day retention. Shared styles or layout changes may affect nearby content.")
+                edit_submitted = st.form_submit_button("Propose changes", disabled=selection is None, type="primary")
+            if edit_submitted and not instruction.strip():
+                st.error("Describe the change before requesting a proposal.")
+            elif edit_submitted:
+                try:
+                    st.session_state.has_edit_requests = True
+                    with st.spinner("Preparing proposed changes…"):
+                        changed = edit_mockup(accepted.html, selection, instruction, edit_model)
+                    st.session_state.pending_result = changed
+                    st.session_state.latest_request_cost = changed.cost
+                    st.session_state.request_cost_unavailable = changed.cost is None
+                    st.session_state.reset_selection_next = True
+                    st.rerun()
+                except ApiError as exc:
+                    st.session_state.request_cost_unavailable = True
+                    st.session_state.latest_request_cost = None
+                    st.error(str(exc))
+
+    if st.session_state.latest_request_cost is not None and not st.session_state.request_cost_unavailable:
+        cost = st.session_state.latest_request_cost
         amount = f"${cost.total_usd:.6f}" if cost.total_usd == 0 or cost.total_usd >= Decimal("0.000001") else "<$0.000001"
         st.metric("Estimated request cost (USD)", amount)
         st.caption(f"{cost.input_tokens:,} input tokens · {cost.output_tokens:,} output tokens (including reasoning)")
         with st.expander("Cost breakdown"):
             st.write(f"Input: ${cost.input_usd:.8f} · Output: ${cost.output_usd:.8f}")
             st.caption("Estimate from standard model rates and routing. Taxes, discounts, hosting, and unsuccessful requests are excluded; your AWS bill may differ.")
-    elif (result is not None and st.session_state.result_mode != "Demo") or st.session_state.generation_failed:
+    elif st.session_state.request_cost_unavailable:
         st.metric("Estimated request cost (USD)", "Unavailable")
         st.caption("An estimate could not be calculated from this response. This does not indicate that the request was free.")
     else:
         st.metric("Estimated request cost (USD)", "$0.000000")
+    if st.session_state.has_edit_requests:
+        st.caption("Cost is for the latest generation/edit request. Accept and Undo do not make another request or reverse AWS charges.")

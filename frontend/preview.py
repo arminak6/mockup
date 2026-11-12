@@ -3,11 +3,13 @@
 from html import escape
 from html.parser import HTMLParser
 from pathlib import Path
+import re
 
 
 ASSETS = Path(__file__).parent / "assets"
 PREVIEW_STYLES = (ASSETS / "preview.css").read_text(encoding="utf-8")
 PREVIEW_SCRIPT = (ASSETS / "preview.js").read_text(encoding="utf-8")
+SELECTION_SCRIPT = (ASSETS / "selection.js").read_text(encoding="utf-8")
 
 
 class PreviewNavigation(HTMLParser):
@@ -79,7 +81,7 @@ def local_navigation(html: str) -> str:
     return "".join(parser.parts)
 
 
-def preview_document(html: str, *, mobile: bool = False) -> str:
+def preview_document(html: str, *, mobile: bool = False, editor_channel: str | None = None) -> str:
     # Only the trusted wrapper is passed to Streamlit's iframe. The model output
     # is escaped into a nested sandbox with scripts and local form handling,
     # but no same-origin access, popups, downloads, or parent navigation.
@@ -92,6 +94,11 @@ def preview_document(html: str, *, mobile: bool = False) -> str:
     )
     outer_policy = policy + "frame-src about:"
     inner_policy = policy + "frame-src 'none'"
+    if editor_channel is not None and not re.fullmatch(r"[0-9a-f]{32}", editor_channel):
+        raise ValueError("Invalid preview channel.")
+    selection_script = "" if editor_channel is None else (
+        '<script>' + SELECTION_SCRIPT.replace("__EDITOR_CHANNEL__", editor_channel) + '</script>'
+    )
     document = (
         '<!doctype html><meta charset="utf-8">'
         f'<meta http-equiv="Content-Security-Policy" content="{escape(inner_policy, quote=True)}">'
@@ -99,6 +106,7 @@ def preview_document(html: str, *, mobile: bool = False) -> str:
         # Keep href="#..." readable by prototype JS while resolving native
         # fragment navigation locally instead of reloading the Streamlit host.
         '<base href="about:srcdoc" target="_self">'
+        + selection_script
         + local_navigation(html)
     )
     handles = "" if mobile else "".join(
@@ -113,12 +121,13 @@ def preview_document(html: str, *, mobile: bool = False) -> str:
     )
     hint = "Fixed mobile preview" if mobile else "Drag any border or corner to resize"
     reset = "" if mobile else '<button type="button" class="reset" id="reset-size">Reset size</button>'
+    parent_button = "" if editor_channel is None else '<button type="button" class="reset" id="select-parent" disabled>Select parent</button>'
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="{escape(outer_policy, quote=True)}">
-<style>{PREVIEW_STYLES}</style></head><body data-resizable="{str(not mobile).lower()}">
+<style>{PREVIEW_STYLES}</style></head><body data-resizable="{str(not mobile).lower()}" data-editor-channel="{editor_channel or ''}">
 <div class="toolbar"><span class="hint" id="resize-hint">{hint}</span>
-<output class="dimensions" id="viewport-size" aria-label="Preview dimensions"></output>{reset}</div>
+<output class="dimensions" id="viewport-size" aria-label="Preview dimensions"></output>{parent_button}{reset}</div>
 <div class="stage" id="preview-stage"><div class="browser" id="preview-window"><div class="surface">
 <div class="bar" aria-hidden="true"><i class="dot"></i><i class="dot"></i><i class="dot"></i>
 <span class="address">mockup.preview</span></div>

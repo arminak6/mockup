@@ -3,7 +3,7 @@ from decimal import Decimal
 
 import pytest
 
-from frontend.api_client import ApiError, MAX_RESPONSE_BYTES, generate_mockup
+from frontend.api_client import ApiError, MAX_RESPONSE_BYTES, generate_mockup, edit_mockup
 
 
 def test_single_prompt_contract_over_http(backend):
@@ -12,6 +12,25 @@ def test_single_prompt_contract_over_http(backend):
     assert result.html == "<h1>Hello</h1>"
     assert result.title == "Test design"
     assert result.cost.total_usd == Decimal("0.02420000")
+
+
+def test_edit_contract_over_http_preserves_context_and_cost(backend):
+    html = '<!doctype html><html><body><button id="go">Go</button></body></html>'
+    selection = {"selector": "#go", "tag": "button", "text": "Go", "html": '<button id="go">Go</button>'}
+    result = edit_mockup(html, selection, "  Make it green  ", "sonnet-5.5")
+    assert backend["requests"] == [("/api/mockups/edits", {
+        "source_html": html, "selection": selection, "instruction": "Make it green", "model": "sonnet-5.5",
+    })]
+    assert result.cost.total_usd == Decimal("0.02420000")
+
+
+@pytest.mark.parametrize("selection,instruction", [(None, "Change it"), ({}, "Change it"),
+    ({"selector": "x", "tag": "<script>", "text": "", "html": "x"}, "Change it"),
+    ({"selector": "x", "tag": "p", "text": "", "html": "x"}, " ")])
+def test_invalid_edit_is_not_sent(backend, selection, instruction):
+    with pytest.raises(ApiError):
+        edit_mockup("<html></html>", selection, instruction, "sonnet-5.5")
+    assert not backend["requests"]
 
 
 @pytest.mark.parametrize("prompt", ["", " \n ", "x" * 8001])

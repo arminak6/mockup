@@ -31,8 +31,10 @@ either image or sent to the frontend.
    and return the displayed cost to zero before a new request.
 
 The result names the model that generated it. The selected model is never
-silently substituted. Only the latest result is retained in the current
-Streamlit session; there is no chat history, database, or application file store.
+silently substituted. The current result, one edit proposal, and up to ten
+previous accepted versions are held only in the Streamlit session. There is no
+chat history, database, or application file store. Clear everything removes
+this temporary editing state as well.
 
 **Personalize** replaces the former Desktop mode. Drag any preview border or
 corner to change its width and height; the dimensions show the actual viewport
@@ -46,6 +48,36 @@ Resizing keeps the generated app running without another API request. Responsive
 CSS adapts to the new viewport; fixed-width designs keep their own layout.
 Switching presets or generating a new result restores the initial dimensions.
 The original source and download are unchanged.
+
+## Edit a selected part
+
+1. In a generated API result, choose **Personalize** and enable **Select and edit**.
+2. Click the element to change. It is highlighted without activating its normal
+   action. **Select parent** expands the selection to its containing section;
+   Escape clears it. Turn selection off to interact with the app normally.
+3. Choose an **Edit model**, describe the change, and click **Propose changes**.
+4. Inspect the proposed preview and HTML source. **Accept changes** makes it the
+   current version. **Undo** discards an unaccepted proposal, or restores a
+   previous accepted version (up to ten edits).
+
+An edit sends the full current HTML, a bounded DOM snapshot/locator of the
+selection, and the instruction to the selected model. The backend requests a
+complete updated document while preserving unrelated content, IDs and behavior.
+Shared CSS/layout edits may still affect nearby elements; review the result.
+For maps, specify a count when useful (for example, "add three emergency points
+with distinct names and clickable details"). Instructions also require updating
+the actual data/renderer and fitting existing/new markers within the SVG map;
+merely changing labels is insufficient. Older results that crop a map can be
+edited to fit its full extent instead of using SVG `slice` sizing.
+The model never receives AWS credentials. Selection messages are restricted to
+the current preview channel and frame; generated code keeps its opaque sandbox.
+
+Until acceptance, **Download accepted HTML** exports the previous accepted
+version while the preview/source show the proposal. Preview selection overlays
+and editor scripts are never part of the original source or downloads. Editing
+is available for API results; configured demo mode continues to make no AWS calls.
+Accept, Undo, selection and resizing do not call a model. Failed edits preserve
+the accepted result. Applying a version reloads the prototype's demo state.
 
 Claude returns text, so this project requests complete, self-contained HTML/CSS/JavaScript
 documents. Visual maps, icons, and illustrations can use inline SVG/CSS and
@@ -75,11 +107,14 @@ from your prompt.
 
 ## Cost estimates
 
-Each successful API result shows its estimated inference cost in USD, based on
+Each generation or edit request shows its estimated inference cost in USD, based on
 the input/output token counts reported by AWS and the selected model's standard
 rates. Output usage already includes reasoning tokens. **Cost breakdown** shows
-the input and output portions. A second result replaces the previous estimate;
-it is not a running session total. Clearing removes the displayed estimate and
+the input and output portions. A new request replaces the previous estimate;
+it is not a running session total. Accept and Undo keep the latest request cost
+visible and do not reverse AWS charges. A failed request with unknown usage
+shows Unavailable, while local validation does not replace the previous cost.
+Clearing removes the displayed estimate and
 does not change AWS usage that has already been billed. The configured mode is
 preserved when clearing, while the model resets to Sonnet and preview to Personalize.
 

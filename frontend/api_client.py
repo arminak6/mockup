@@ -6,6 +6,7 @@ from http.client import HTTPException
 import json
 import math
 import os
+import re
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
@@ -90,6 +91,37 @@ def validate_prompt(prompt: str) -> str:
 def generate_mockup(prompt: str, model: str = "sonnet-5.5") -> MockupResult:
     """Make exactly one request using configuration from the server environment."""
     prompt = validate_prompt(prompt)
+    return _request_mockup("/api/mockups", {"prompt": prompt, "model": model}, model)
+
+
+def valid_selection(value) -> dict | None:
+    if not isinstance(value, dict):
+        return None
+    limits = {"selector": 2000, "tag": 80, "text": 500, "html": 16000}
+    if any(not isinstance(value.get(key), str) or len(value[key]) > limit for key, limit in limits.items()):
+        return None
+    if any(not value[key].strip() for key in ("selector", "tag", "html")):
+        return None
+    if not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9:_-]*", value["tag"]):
+        return None
+    return {key: value[key] for key in limits}
+
+
+def edit_mockup(source_html: str, selection: dict, instruction: str, model: str) -> MockupResult:
+    instruction = instruction.strip()
+    if not instruction or len(instruction) > 4000:
+        raise ApiError("Describe the change in 1–4,000 characters.")
+    selection = valid_selection(selection)
+    if selection is None:
+        raise ApiError("Select an element in the current preview before requesting a change.")
+    if not isinstance(source_html, str) or not source_html.strip() or len(source_html.encode("utf-8")) > 2 * 1024 * 1024:
+        raise ApiError("The current HTML is missing or too large to edit.")
+    return _request_mockup("/api/mockups/edits", {
+        "source_html": source_html, "selection": selection, "instruction": instruction, "model": model,
+    }, model)
+
+
+def _request_mockup(path: str, body: dict, model: str) -> MockupResult:
     if model not in MODEL_NAMES:
         raise ApiError("Choose one of the supported Claude models.")
     base_url = os.getenv("BACKEND_URL", "http://localhost:8000").rstrip("/")
@@ -116,8 +148,8 @@ def generate_mockup(prompt: str, model: str = "sonnet-5.5") -> MockupResult:
         raise ApiError("BACKEND_TIMEOUT_SECONDS must be a positive number.") from None
 
     request = Request(
-        f"{base_url}/api/mockups",
-        data=json.dumps({"prompt": prompt, "model": model}).encode("utf-8"),
+        f"{base_url}{path}",
+        data=json.dumps(body).encode("utf-8"),
         headers={"Content-Type": "application/json", "Accept": "application/json"},
         method="POST",
     )

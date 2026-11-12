@@ -5,6 +5,31 @@
   const frame = document.getElementById('design-frame');
   const dimensions = document.getElementById('viewport-size');
   const resizable = document.body.dataset.resizable === 'true';
+  const channel = document.body.dataset.editorChannel;
+  if (channel) {
+    let selecting = false;
+    const parentButton = document.getElementById('select-parent');
+    const sendMode = () => frame.contentWindow.postMessage({type: 'mockup-select-mode', channel, enabled: selecting}, '*');
+    frame.addEventListener('load', sendMode);
+    window.addEventListener('message', event => {
+      const packet = event.data;
+      if (!packet || packet.channel !== channel) return;
+      if (event.source === parent && packet.type === 'mockup-select-mode' && typeof packet.enabled === 'boolean') {
+        selecting = packet.enabled;
+        parentButton.disabled = !selecting;
+        sendMode();
+      } else if (event.source === frame.contentWindow && packet.type === 'mockup-selection' && selecting) {
+        const selection = packet.selection;
+        if (selection !== null) {
+          const limits = {selector: 2000, tag: 80, text: 500, html: 16000};
+          if (!selection || Object.entries(limits).some(([key, limit]) =>
+              typeof selection[key] !== 'string' || selection[key].length > limit)) return;
+        }
+        parent.postMessage({type: 'mockup-selection', channel, selection}, '*');
+      }
+    });
+    parentButton.addEventListener('click', () => frame.contentWindow.postMessage({type: 'mockup-select-parent', channel}, '*'));
+  }
   const gutter = 12, initialHeight = 606, minHeight = 278, maxHeight = 1238;
   const clamp = (value, low, high) => Math.max(low, Math.min(value, high));
   let size = null, drag = null, stageWidth = 0;

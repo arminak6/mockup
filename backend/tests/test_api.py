@@ -75,3 +75,35 @@ def test_cost_is_preserved_through_api_serialization_and_client_parsing(api):
     assert result.status_code == 200
     assert result.json()["cost"]["total_usd"] == "0.02420000"
     assert parse_cost(result.json()).total_usd == Decimal("0.02420000")
+
+
+SOURCE = '<!doctype html><html><body><button id="save">Save</button><p>Keep me</p></body></html>'
+SELECTION = {"selector": "#save", "tag": "button", "text": "Save", "html": '<button id="save">Save</button>'}
+
+
+@pytest.mark.parametrize("model", list(MODELS))
+def test_edit_contract_routes_current_document_selection_and_instruction(api, model):
+    client, generator = api
+    generator.edit.return_value = generator.generate.side_effect("Unused", model)
+    result = client.post("/api/mockups/edits", json={
+        "source_html": SOURCE, "selection": SELECTION, "instruction": "  Make this button green  ", "model": model,
+    })
+    assert result.status_code == 200
+    assert result.json()["model"] == model
+    generator.edit.assert_called_once_with(SOURCE, SELECTION, "Make this button green", model)
+    generator.generate.assert_not_called()
+
+
+@pytest.mark.parametrize("changes", [
+    {"source_html": "<h1>Partial</h1>"}, {"instruction": " "}, {"instruction": "x" * 4001},
+    {"selection": {**SELECTION, "html": "x" * 16001}}, {"selection": {**SELECTION, "tag": "<script>"}},
+    {"selection": {**SELECTION, "extra": "not allowed"}}, {"model": "unknown"}, {"history": []},
+])
+def test_invalid_edit_never_invokes_models(api, changes):
+    client, generator = api
+    payload = {"source_html": SOURCE, "selection": SELECTION, "instruction": "Change the button"}
+    result = client.post("/api/mockups/edits", json={**payload, **changes})
+    assert result.status_code == 422
+    assert result.json()["error"]["code"] == "invalid_request"
+    generator.edit.assert_not_called()
+    generator.generate.assert_not_called()

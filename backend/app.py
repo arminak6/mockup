@@ -9,7 +9,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from backend.config import ConfigurationError
-from backend.generator import GenerationError, MockupGenerator, get_generator
+from backend.generator import GenerationError, MockupGenerator, get_generator, parse_document
 from backend.models import MODELS, ModelKey
 
 
@@ -25,6 +25,36 @@ class MockupRequest(BaseModel):
     @classmethod
     def trim_prompt(cls, value):
         return value.strip() if isinstance(value, str) else value
+
+
+class SelectedElement(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    selector: str = Field(min_length=1, max_length=2000, strict=True)
+    tag: str = Field(min_length=1, max_length=80, pattern=r"^[a-zA-Z][a-zA-Z0-9:_-]*$", strict=True)
+    text: str = Field(max_length=500, strict=True)
+    html: str = Field(min_length=1, max_length=16000, strict=True)
+
+
+class MockupEditRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    source_html: str = Field(min_length=1, max_length=2 * 1024 * 1024, strict=True)
+    selection: SelectedElement
+    instruction: str = Field(min_length=1, max_length=4000, strict=True)
+    model: ModelKey = "sonnet-5.5"
+
+    @field_validator("instruction", mode="before")
+    @classmethod
+    def trim_instruction(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+    @field_validator("source_html")
+    @classmethod
+    def complete_document(cls, value):
+        try:
+            parse_document(value)
+        except GenerationError:
+            raise ValueError("Provide a complete HTML document within 2 MiB.") from None
+        return value
 
 
 class CostEstimate(BaseModel):
@@ -64,6 +94,8 @@ async def configuration_error_handler(request, error):
 
 @app.exception_handler(RequestValidationError)
 async def validation_error_handler(request, error):
+    if request.url.path == "/api/mockups/edits":
+        return JSONResponse(status_code=422, content={"error": {"code": "invalid_request", "message": "Provide complete HTML, a selected element, a supported model, and an instruction of 1–4,000 characters."}})
     return JSONResponse(status_code=422, content={"error": {"code": "invalid_request", "message": "Provide a prompt of 1–8,000 characters and a supported model."}})
 
 
@@ -84,3 +116,8 @@ def models():
 @app.post("/api/mockups", response_model=MockupResponse)
 def mockup(body: MockupRequest, generator: Annotated[MockupGenerator, Depends(get_generator)]):
     return generator.generate(body.prompt, body.model)
+
+
+@app.post("/api/mockups/edits", response_model=MockupResponse)
+def edit_mockup(body: MockupEditRequest, generator: Annotated[MockupGenerator, Depends(get_generator)]):
+    return generator.edit(body.source_html, body.selection.model_dump(), body.instruction, body.model)

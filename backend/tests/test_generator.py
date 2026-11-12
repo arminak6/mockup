@@ -1,4 +1,5 @@
 from unittest.mock import Mock
+import json
 
 from botocore.exceptions import ClientError, ReadTimeoutError
 import pytest
@@ -148,3 +149,29 @@ def test_profile_override_cannot_switch_the_selected_model(generator, monkeypatc
     with pytest.raises(ConfigurationError, match="same model"):
         service.generate("Make a mockup", "sonnet-5.5")
     runtime.converse.assert_not_called()
+
+
+@pytest.mark.parametrize("model", ["sonnet-5.5", "opus-5.5", "haiku-5.5", "fable-5.2"])
+def test_edit_sends_full_context_once_with_preservation_instructions(generator, model):
+    service, runtime = generator
+    selection = {"selector": "h1", "tag": "h1", "text": "Mappa", "html": "<h1>Mappa</h1>"}
+    result = service.edit(HTML, selection, "Rename this heading to Map", model)
+    runtime.converse.assert_called_once()
+    request = runtime.converse.call_args.kwargs
+    assert json.loads(request["messages"][0]["content"][0]["text"]) == {
+        "source_html": HTML, "selection": selection, "instruction": "Rename this heading to Map",
+    }
+    assert "Preserve unrelated content" in request["system"][0]["text"]
+    assert "ENTIRE updated standalone HTML" in request["system"][0]["text"]
+    assert result["model"] == model
+    assert result["html"] == HTML
+    assert result["cost"] is not None
+
+
+def test_truncated_edit_is_never_returned_or_retried(generator):
+    service, runtime = generator
+    runtime.converse.return_value = response("max_tokens")
+    with pytest.raises(GenerationError) as error:
+        service.edit(HTML, {"selector": "h1"}, "Change it", "haiku-5.5")
+    assert error.value.code == "output_truncated"
+    runtime.converse.assert_called_once()

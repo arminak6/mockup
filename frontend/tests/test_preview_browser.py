@@ -33,7 +33,7 @@ def browser():
 
 @pytest.fixture
 def preview_host():
-    state = {"html": "", "requests": 0, "mobile": False}
+    state = {"html": "", "requests": 0, "mobile": False, "editor_channel": None}
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
@@ -47,8 +47,8 @@ def preview_host():
             content = (
                 '<!doctype html><html><body><noscript>You need to enable JavaScript to run this app.</noscript>'
                 '<button id="toggle-preview" onclick="const frame = document.getElementById(\'preview\'); frame.hidden = !frame.hidden;">Toggle preview</button>'
-                '<script>document.body.insertAdjacentHTML("beforeend", '
-                + json.dumps('<iframe id="preview" style="width:100%;height:1000px;border:0" srcdoc="' + escape(preview_document(state["html"], mobile=state["mobile"]), quote=True) + '"></iframe>')
+                '<script>window.selections = []; window.addEventListener("message", event => { if (event.source === document.getElementById("preview").contentWindow && event.data.type === "mockup-selection") window.selections.push(event.data); }); document.body.insertAdjacentHTML("beforeend", '
+                + json.dumps('<iframe id="preview" style="width:100%;height:1000px;border:0" srcdoc="' + escape(preview_document(state["html"], mobile=state["mobile"], editor_channel=state["editor_channel"]), quote=True) + '"></iframe>')
                 + ');</script></body></html>'
             ).encode()
             self.send_response(200)
@@ -252,6 +252,63 @@ def test_mobile_preset_is_fixed_without_resize_handles(browser, preview_host):
         assert controls.get_by_role("button", name="Reset size", exact=True).count() == 0
         page.set_viewport_size({"width": 900, "height": 1100})
         assert design.locator("body").evaluate("() => [innerWidth, innerHeight]") == [390, 568]
+        assert state["requests"] == 1
+    finally:
+        page.close()
+
+
+def test_selection_highlights_without_clicking_app_and_parent_selection_works(browser, preview_host):
+    url, state = preview_host
+    channel = "a" * 32
+    state["editor_channel"] = channel
+    state["html"] = '<!doctype html><html><body><section id="card"><h1>Example</h1><button id="save" onclick="this.textContent=\'Clicked\'">Save</button></section></body></html>'
+    page = browser.new_page(viewport={"width": 1280, "height": 1100})
+    try:
+        page.goto(url)
+        controls = page.frame_locator("#preview")
+        design = controls.frame_locator('iframe[title="Mockup design"]')
+        design.locator("#save").wait_for()
+        page.locator("#preview").evaluate("(frame, channel) => frame.contentWindow.postMessage({type:'mockup-select-mode', channel, enabled:true}, '*')", channel)
+        controls.get_by_role("button", name="Select parent", exact=True).wait_for(state="visible")
+        design.locator("#save").click()
+        page.wait_for_function("() => window.selections.length === 1")
+        selected = page.evaluate("window.selections[0].selection")
+        assert selected == {"selector": "#save", "tag": "button", "text": "Save", "html": '<button id="save" onclick="this.textContent=\'Clicked\'">Save</button>'}
+        assert design.locator("#save").inner_text() == "Save"
+        assert design.locator('[data-mockup-editor="overlay"]').is_visible()
+        controls.get_by_role("button", name="Select parent", exact=True).click()
+        page.wait_for_function("() => window.selections.length === 2")
+        assert page.evaluate("window.selections[1].selection.selector") == "#card"
+        assert "data-mockup-editor" not in page.evaluate("window.selections[1].selection.html")
+        page.locator("#preview").evaluate("(frame, channel) => frame.contentWindow.postMessage({type:'mockup-select-mode', channel, enabled:false}, '*')", channel)
+        design.locator("#save").click()
+        assert design.locator("#save").inner_text() == "Clicked"
+        assert state["requests"] == 1
+    finally:
+        page.close()
+
+
+def test_selection_bridge_rejects_wrong_sources_channels_and_oversized_messages(browser, preview_host):
+    url, state = preview_host
+    channel = "b" * 32
+    state["editor_channel"] = channel
+    state["html"] = '<!doctype html><html><body><button id="save">Save</button></body></html>'
+    page = browser.new_page()
+    try:
+        page.goto(url)
+        controls = page.frame_locator("#preview")
+        design = controls.frame_locator('iframe[title="Mockup design"]')
+        design.locator("#save").wait_for()
+        page.locator("#preview").evaluate("(frame, channel) => frame.contentWindow.postMessage({type:'mockup-select-mode', channel, enabled:true}, '*')", channel)
+        # These attempt to cross the relay boundary, rather than selecting UI.
+        controls.locator("body").evaluate("(body, channel) => window.postMessage({type:'mockup-selection',channel,selection:null}, '*')", channel)
+        design.locator("body").evaluate("() => parent.postMessage({type:'mockup-selection',channel:'wrong',selection:null}, '*')")
+        design.locator("body").evaluate("(body, channel) => parent.postMessage({type:'mockup-selection',channel,selection:{selector:'x'.repeat(2001),tag:'p',text:'',html:'<p>x</p>'}}, '*')", channel)
+        # A subsequent valid click provides an ordered marker after the rejected packets.
+        design.locator("#save").click()
+        page.wait_for_function("() => window.selections.length >= 1")
+        assert page.evaluate("window.selections.length") == 1
+        assert page.evaluate("window.selections[0].selection.selector") == "#save"
         assert state["requests"] == 1
     finally:
         page.close()
