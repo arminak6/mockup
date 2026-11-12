@@ -84,7 +84,7 @@ def test_clear_resets_form_preview_and_cost_without_sending_request(backend):
     app.text_area(key="prompt").set_value("Second request")
     submit(app)
     assert app.metric[0].value == "$0.024200"
-    assert app.radio(key="device").value == "Desktop"
+    assert app.radio(key="device").value == "Personalize"
     assert len(backend["requests"]) == 2
 
 

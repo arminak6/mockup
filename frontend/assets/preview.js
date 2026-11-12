@@ -1,0 +1,105 @@
+// Trusted preview controls. Generated code remains in the opaque child iframe.
+(() => {
+  const stage = document.getElementById('preview-stage');
+  const box = document.getElementById('preview-window');
+  const frame = document.getElementById('design-frame');
+  const dimensions = document.getElementById('viewport-size');
+  const resizable = document.body.dataset.resizable === 'true';
+  const gutter = 12, initialHeight = 606, minHeight = 278, maxHeight = 1238;
+  const clamp = (value, low, high) => Math.max(low, Math.min(value, high));
+  let size = null, drag = null, stageWidth = 0;
+
+  function paint() {
+    Object.assign(box.style, {
+      position: 'absolute', margin: '0', maxWidth: 'none',
+      left: `${size.x}px`, top: `${size.y}px`,
+      width: `${size.width}px`, height: `${size.height}px`,
+    });
+    stage.style.height = `${Math.ceil(size.y + size.height + gutter)}px`;
+    dimensions.textContent = `${frame.clientWidth} × ${frame.clientHeight} px`;
+  }
+
+  function reset() {
+    if (stage.clientWidth <= gutter * 2) return;
+    const available = stage.clientWidth - gutter * 2;
+    const width = resizable ? available : Math.min(390 + 2, available);
+    size = { x: resizable ? gutter : (stage.clientWidth - width) / 2,
+             y: gutter, width, height: initialHeight };
+    paint();
+  }
+
+  function resize(start, direction, dx, dy) {
+    const minWidth = Math.min(280, stage.clientWidth - gutter * 2);
+    size = { x: start.x, y: start.y, width: start.width, height: start.height };
+    if (direction.includes('e')) {
+      size.width = clamp(start.width + dx, minWidth, stage.clientWidth - gutter - start.x);
+    }
+    if (direction.includes('w')) {
+      const right = start.x + start.width;
+      size.width = clamp(start.width - dx, minWidth, right - gutter);
+      size.x = right - size.width;
+    }
+    if (direction.includes('s')) size.height = clamp(start.height + dy, minHeight, maxHeight);
+    if (direction.includes('n')) {
+      const bottom = start.y + start.height;
+      size.height = clamp(start.height - dy, minHeight, Math.min(maxHeight, bottom - gutter));
+      size.y = bottom - size.height;
+    }
+    paint();
+  }
+
+  const observer = new ResizeObserver(() => {
+    // Hidden tabs can report zero width; preserve the user's size until visible.
+    if (stage.clientWidth <= gutter * 2 || stage.clientWidth === stageWidth) return;
+    stageWidth = stage.clientWidth;
+    if (!size || !resizable) { reset(); return; }
+    const available = Math.max(1, stageWidth - gutter * 2);
+    size.width = Math.min(size.width, available);
+    size.x = clamp(size.x, gutter, Math.max(gutter, stageWidth - gutter - size.width));
+    paint();
+  });
+  observer.observe(stage);
+  reset();
+  if (!resizable) return;
+
+  function finish(event) {
+    if (!drag || (event.pointerId !== undefined && event.pointerId !== drag.pointerId)) return;
+    const { handle, pointerId } = drag;
+    drag = null;
+    document.body.classList.remove('resizing');
+    document.body.style.cursor = '';
+    if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId);
+  }
+
+  document.getElementById('reset-size').addEventListener('click', reset);
+  document.querySelectorAll('.resize-handle').forEach(handle => {
+    handle.addEventListener('pointerdown', event => {
+      if (event.button !== 0 || !size) return;
+      event.preventDefault();
+      drag = { ...size, clientX: event.clientX, clientY: event.clientY,
+               pointerId: event.pointerId, handle, direction: handle.dataset.direction };
+      handle.setPointerCapture(event.pointerId);
+      document.body.style.cursor = getComputedStyle(handle).cursor;
+      document.body.classList.add('resizing');
+    });
+    handle.addEventListener('pointermove', event => {
+      if (!drag || event.pointerId !== drag.pointerId) return;
+      resize(drag, drag.direction, event.clientX - drag.clientX, event.clientY - drag.clientY);
+    });
+    handle.addEventListener('pointerup', finish);
+    handle.addEventListener('pointercancel', finish);
+    handle.addEventListener('lostpointercapture', finish);
+    handle.addEventListener('dblclick', reset);
+    handle.addEventListener('keydown', event => {
+      const step = event.shiftKey ? 50 : 10;
+      const delta = { ArrowLeft: [-step, 0], ArrowRight: [step, 0],
+                      ArrowUp: [0, -step], ArrowDown: [0, step] }[event.key];
+      const direction = handle.dataset.direction;
+      if (!delta || !size || (delta[0] && !/[ew]/.test(direction)) ||
+          (delta[1] && !/[ns]/.test(direction))) return;
+      event.preventDefault();
+      resize(size, direction, ...delta);
+    });
+  });
+  window.addEventListener('blur', finish);
+})();

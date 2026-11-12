@@ -3,13 +3,14 @@
 ## Purpose and current state
 - Single-prompt mockup generator with a Streamlit UI and FastAPI / AWS Bedrock backend.
 - User chooses Sonnet 5.5 (default), Opus 5.5, Haiku 5.5, or Fable 5.2.
-- All four models generated real HTML successfully. Full BEALERT brief verified with Sonnet; short examples verified with the other models. Fable's required retention opt-in is enabled with user approval.
+- All four models generated real HTML; full BEALERT brief verified with Sonnet and Haiku. Fable's required retention opt-in is enabled with user approval.
 - Docker Compose starts both services. UI: localhost:8501; API/docs: localhost:8000/docs.
 
 ## Architecture and data flow
-- `frontend/app.py`: model selector and prompt form; latest session result; desktop/mobile preview, HTML source, download, per-result USD estimate and breakdown. No sidebar or generation-mode selector. Clear everything empties the prompt/result, resets model to Sonnet and device to Desktop, and shows zero cost without generating. Example-prompt selector remains removed.
+- `frontend/app.py`: prompt/model form; latest result; Personalize/Mobile preview, source/download and per-result USD estimate. No sidebar or example selector. Clear empties prompt/result, resets model to Sonnet and preview to Personalize, and shows zero cost without generating. Old Desktop session values migrate to Personalize.
 - `frontend/api_client.py`: sends one POST `/api/mockups` with `prompt` and `model`; validates returned model identity and HTML; maps known error codes to safe messages.
 - `frontend/preview.py`: escaped generated HTML inside an opaque-origin nested sandbox with `allow-scripts allow-forms` and no same-origin access. Inline JavaScript and local form handlers work; trusted inner/outer CSP blocks network requests, external scripts, and remote frame navigation. A fixed `about:srcdoc` base keeps fragments local without changing attributes read by scripts; other destinations are disabled only in the preview. Original source and downloads are unchanged.
+- `frontend/assets/preview.js` and preview.css: trusted wrapper controls for eight draggable borders/corners, keyboard resizing, actual viewport dimensions and Reset size. Personalize fits available width and allows 240–1200px viewport height; Streamlit height=content follows it. Mobile is fixed 390×568, width-constrained on narrow screens. Resizing preserves the running child without API calls; presets/new results reset dimensions. Hidden tabs preserve custom size.
 - `frontend/demo.py` and `frontend/assets/demo.html`: optional, explicitly fixed demo via server-side UI_MODE=demo; no AWS calls and model selector disabled. UI_MODE=api is the default; mode is no longer selected in the UI.
 - `backend/app.py`: FastAPI health, model catalogue, generation, typed schemas, safe structured errors.
 - `backend/models.py`: four-model allowlist; EU profiles from Frankfurt for Sonnet/Opus/Haiku, global Fable profile; explicit per-model routing overrides must preserve model identity.
@@ -24,7 +25,7 @@
 - `backend/README.md`: API contract, routing, credentials, operational controls, access prerequisites.
 - `.env.example`: Compose settings; Python runs use terminal environment variables rather than loading `.env`.
 - `requirements-dev.txt`, `backend/tests/`, `frontend/tests/`: maintained non-billable checks using fake credentials and simulated AWS responses.
-- `frontend/tests/test_preview_browser.py`: isolated headless Chromium regressions for fragment/scripted navigation, toggles, marker details, filters, forms, and blocked parent/network access (including script-initiated remote navigation). Uses installed Chrome/Edge or PREVIEW_BROWSER_EXECUTABLE, skipping when no supported browser is found.
+- `frontend/tests/test_preview_browser.py`: isolated Chromium checks for navigation/interactions, all resize handles, responsive CSS/state preservation, reset, fixed Mobile, and blocked parent/network access. Uses installed Chrome/Edge or PREVIEW_BROWSER_EXECUTABLE; skips without a browser.
 - `aws_credentials.json`: backend-only secret, never printed, modified, copied into images, or exposed to the UI.
 - `codex_helper/live_checks/`: ignored QA outputs from explicit real generation checks, including `bealert-sonnet-full.html` and a sandboxed preview wrapper; not application history.
 - `codex_helper/fable_activation/`: approved retention setting before/after metadata and successful Fable HTML/API check; no secrets.
@@ -67,7 +68,7 @@
 - CUA and shell sandbox launches fail with Windows setup refresh errors; approved escalated shell execution works. Browser checks use project-local Playwright and isolated headless Chrome, without the user's browser profile.
 - Test suite emits one third-party Starlette/httpx deprecation warning; all checks pass.
 - Older static results need regeneration to gain JavaScript event handlers; merely enabling scripts cannot implement decorative controls. Generated behavior can still require a more specific brief.
-- Reviewed user-supplied BEALERT sample has an alert marker covered by filter chips at the preview's 568px height; the same marker works at the standalone 844px app height. This is generated responsive layout interacting with preview size, not blocked JS; no app fix was requested.
+- User-supplied BEALERT sample covers an alert marker with filter chips at 568px height; it works at 844px. Personalize can enlarge the viewport, but resizing does not rewrite generated fixed-width or overlapping layouts.
 - Add authentication and deployment controls before exposing the loopback-only services externally.
 
 ## Recent decisions
@@ -75,6 +76,7 @@
 - Model selection and API routing delivered together; Sonnet 5.5 is the default.
 - Preserve user removal of the prompt example selector.
 - Removed the entire Workspace sidebar at the user's request. Normal UI uses the backend API; optional demo remains an explicit server configuration only.
+- Renamed Desktop to Personalize and enabled client-side border/corner resizing; preserve generated source, sandbox isolation, cost and inference routing.
 - Fable global-routing/retention notice appears before submission; access failures are actionable errors.
 - Fixed the JavaScript-required navigation error caused by srcdoc inheriting the Streamlit host base URL. The trusted preview base now resolves fragments to about:srcdoc while preserving raw fragment selectors used by JavaScript.
 - Raised output budget 16000 -> 32000 after Opus truncation, then to 64000 after Haiku truncation. Added compact-code guidance and count-only truncation logs. No automatic paid replay or continuation.
@@ -83,9 +85,7 @@
 ## User notes (preserve verbatim)
 
 ## Last verified
-- 2026-11-11 (Haiku truncation): confirmed running 32000-token cap and latest API 502; prior logs lacked usage diagnostics. Updated generator, Compose, .env.example, frontend error, root/backend READMEs, and regressions. All 47 generator/client tests passed; rebuilt services are healthy and runtime confirms 64000 tokens, medium effort, 300s timeout. AWS model cards confirm all four allow 128K output; app cap stays 64K. No retries, routing, AWS policy, or credential changes.
-- Live Haiku full-BEALERT example then succeeded in 151s using 37032 output tokens (above old cap), returning 33159-character HTML with inline JS and no initial browser script errors. Estimate USD 0.02060520. Exact failed submission is unknown. QA: codex_helper/verify_haiku_output_budget.py and codex_helper/haiku_output_budget/.
-- Sidebar removal: all 44 frontend tests passed; desktop/mobile browser checks confirmed no sidebar, four selectable models, and prompt/cost clearing without AWS calls. Screenshots: codex_helper/sidebar_removal/.
-- JavaScript enablement: full suite then 88 passed (one third-party warning). Live Sonnet BEALERT verified toggles, marker details, demo location, Inbox/filtering, source and cost. Artifacts: codex_helper/interactive_preview/.
-- Attached BEALERT review: no JS/CSP errors inside preview or standalone; main controls worked. Alert marker was covered only at short preview height (keyboard worked). No product/attachment edits or AWS calls. Artifacts: codex_helper/attached_bealert_review/.
-- Earlier live checks: all four models generated HTML; full brief with Sonnet, compact briefs with others; cost/clear checked with Haiku. Approved Fable activation succeeded; later provider 503 recovery remains untested. Artifacts: codex_helper/live_checks/, codex_helper/fable_activation/, codex_helper/cost_reset/.
+- 2026-11-12: updated frontend app/preview, trusted resize assets, README and existing/new UI/browser regressions. All 20 preview/browser/app tests passed, including all eight handles, keyboard resizing, responsive CSS, preserved app state, hidden-tab sizing, reset and fixed Mobile. Rebuilt frontend is healthy; backend unchanged.
+- Docker UI check (temporary demo container, then removed): viewport 765×568 -> 585×788; outer frame grew 666 -> 886px. Verified source/cost unchanged, source-tab round trip, Reset size, fixed Mobile, Clear default and narrow-screen fit; no script errors or AWS calls. Screenshots and summary: codex_helper/personalize_preview/; helper: verify_personalize_ui.py.
+- 2026-11-11 (budget fix): 47 generator/client tests passed; runtime confirmed 64000 tokens, medium effort, 300s timeout. Live Haiku full-BEALERT example succeeded in 151s using 37032 output tokens (above old cap), with complete interactive HTML and no initial JS errors. Exact failed submission unknown. QA: codex_helper/haiku_output_budget/.
+- Earlier checks: frontend sidebar removal passed 44 tests; JavaScript enablement passed full suite 88 tests. All four models generated HTML; interactive Sonnet, Haiku cost/clear, and approved Fable activation were verified. Later Fable 503 recovery remains untested. Prior QA: codex_helper/live_checks/, interactive_preview/, fable_activation/, cost_reset/, sidebar_removal/, and attached_bealert_review/.

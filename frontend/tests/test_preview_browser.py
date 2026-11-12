@@ -33,7 +33,7 @@ def browser():
 
 @pytest.fixture
 def preview_host():
-    state = {"html": "", "requests": 0}
+    state = {"html": "", "requests": 0, "mobile": False}
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
@@ -46,8 +46,9 @@ def preview_host():
             # must never navigate to that host, even with scripts enabled.
             content = (
                 '<!doctype html><html><body><noscript>You need to enable JavaScript to run this app.</noscript>'
+                '<button id="toggle-preview" onclick="const frame = document.getElementById(\'preview\'); frame.hidden = !frame.hidden;">Toggle preview</button>'
                 '<script>document.body.insertAdjacentHTML("beforeend", '
-                + json.dumps('<iframe id="preview" srcdoc="' + escape(preview_document(state["html"]), quote=True) + '"></iframe>')
+                + json.dumps('<iframe id="preview" style="width:100%;height:1000px;border:0" srcdoc="' + escape(preview_document(state["html"], mobile=state["mobile"]), quote=True) + '"></iframe>')
                 + ');</script></body></html>'
             ).encode()
             self.send_response(200)
@@ -175,5 +176,82 @@ def test_script_navigation_cannot_bypass_network_restrictions(browser, preview_h
             design.locator("#leave").click()
         assert state["requests"] == 1
         assert page.url == url
+    finally:
+        page.close()
+
+
+def test_personalize_edges_corners_and_reset_preserve_the_running_app(browser, preview_host):
+    url, state = preview_host
+    state["html"] = '''<!doctype html><html><head><style>
+#layout { color: rgb(0, 0, 255); } @media (max-width: 480px) { #layout { color: rgb(255, 0, 0); } }
+</style></head><body><p id="layout">Responsive layout</p>
+<button id="counter" onclick="this.textContent = Number(this.textContent) + 1">0</button></body></html>'''
+    page = browser.new_page(viewport={"width": 1280, "height": 1100})
+    try:
+        page.goto(url)
+        controls = page.frame_locator("#preview")
+        design = controls.frame_locator('iframe[title="Mockup design"]')
+        design.locator("#counter").click()
+
+        def viewport():
+            return design.locator("body").evaluate("() => ({width: innerWidth, height: innerHeight})")
+
+        def drag(direction, dx, dy):
+            handle = controls.locator(f'[data-direction="{direction}"]')
+            bounds = handle.bounding_box()
+            assert bounds is not None
+            x, y = bounds["x"] + bounds["width"] / 2, bounds["y"] + bounds["height"] / 2
+            page.mouse.move(x, y)
+            page.mouse.down()
+            page.mouse.move(x + dx, y + dy, steps=8)
+            page.mouse.up()
+
+        initial = viewport()
+        for direction, dx, dy in (("n", 0, 40), ("e", -80, 0), ("s", 0, 80), ("w", 80, 0),
+                                  ("ne", -80, 40), ("se", -80, 80), ("sw", 80, 80), ("nw", 80, 40)):
+            controls.get_by_role("button", name="Reset size", exact=True).click()
+            drag(direction, dx, dy)
+            updated = viewport()
+            expected_width = initial["width"] - (80 if dx else 0)
+            expected_height = initial["height"] + (80 if "s" in direction else -40 if dy else 0)
+            assert updated == {"width": expected_width, "height": expected_height}, (direction, updated)
+            assert design.locator("#counter").inner_text() == "1"
+
+        controls.get_by_role("button", name="Reset size", exact=True).click()
+        drag("se", 420 - initial["width"], 120)
+        assert viewport() == {"width": 420, "height": initial["height"] + 120}
+        assert design.locator("#layout").evaluate("e => getComputedStyle(e).color") == "rgb(255, 0, 0)"
+        assert controls.locator("#viewport-size").inner_text() == f"420 × {initial['height'] + 120} px"
+        controls.get_by_role("button", name="Resize right edge", exact=True).focus()
+        controls.get_by_role("button", name="Resize right edge", exact=True).press("ArrowRight")
+        assert viewport()["width"] == 430
+        # Hiding a tab must not collapse the saved viewport to zero width.
+        page.get_by_role("button", name="Toggle preview", exact=True).click()
+        page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+        page.get_by_role("button", name="Toggle preview", exact=True).click()
+        assert viewport() == {"width": 430, "height": initial["height"] + 120}
+        controls.get_by_role("button", name="Reset size", exact=True).click()
+        assert viewport() == initial
+        assert design.locator("#counter").inner_text() == "1"
+        assert state["requests"] == 1
+    finally:
+        page.close()
+
+
+def test_mobile_preset_is_fixed_without_resize_handles(browser, preview_host):
+    url, state = preview_host
+    state["mobile"] = True
+    state["html"] = '<!doctype html><html><body><h1>Mobile app</h1></body></html>'
+    page = browser.new_page(viewport={"width": 1280, "height": 1100})
+    try:
+        page.goto(url)
+        controls = page.frame_locator("#preview")
+        design = controls.frame_locator('iframe[title="Mockup design"]')
+        assert design.locator("body").evaluate("() => [innerWidth, innerHeight]") == [390, 568]
+        assert controls.locator(".resize-handle").count() == 0
+        assert controls.get_by_role("button", name="Reset size", exact=True).count() == 0
+        page.set_viewport_size({"width": 900, "height": 1100})
+        assert design.locator("body").evaluate("() => [innerWidth, innerHeight]") == [390, 568]
+        assert state["requests"] == 1
     finally:
         page.close()

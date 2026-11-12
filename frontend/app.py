@@ -20,7 +20,7 @@ def clear_workspace() -> None:
     reset_result()
     st.session_state.prompt = ""
     st.session_state.selected_model = "sonnet-5.5"
-    st.session_state.device = "Desktop"
+    st.session_state.device = "Personalize"
 
 
 st.set_page_config(page_title="Mockup Studio", page_icon="✳", layout="wide")
@@ -117,12 +117,15 @@ with preview_column:
         st.text(result.title)
         if result.model:
             st.caption(f"Generated with {MODEL_NAMES[result.model]} · {result.elapsed_seconds:.1f} seconds")
-        device = st.radio("Preview size", ["Desktop", "Mobile"], horizontal=True, key="device")
+        # Migrate sessions that were open before Desktop was renamed.
+        if st.session_state.get("device") == "Desktop":
+            st.session_state.device = "Personalize"
+        device = st.radio("Preview size", ["Personalize", "Mobile"], horizontal=True, key="device")
         preview_tab, source_tab = st.tabs(["Preview", "HTML source"])
         with preview_tab:
             st.iframe(
                 preview_document(result.html, mobile=device == "Mobile"),
-                height=615,
+                height="content",
                 alt="Mockup preview with isolated JavaScript interactions",
             )
         with source_tab:

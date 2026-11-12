@@ -2,6 +2,12 @@
 
 from html import escape
 from html.parser import HTMLParser
+from pathlib import Path
+
+
+ASSETS = Path(__file__).parent / "assets"
+PREVIEW_STYLES = (ASSETS / "preview.css").read_text(encoding="utf-8")
+PREVIEW_SCRIPT = (ASSETS / "preview.js").read_text(encoding="utf-8")
 
 
 class PreviewNavigation(HTMLParser):
@@ -95,24 +101,28 @@ def preview_document(html: str, *, mobile: bool = False) -> str:
         '<base href="about:srcdoc" target="_self">'
         + local_navigation(html)
     )
-    width = "390px" if mobile else "100%"
+    handles = "" if mobile else "".join(
+        f'<button type="button" class="resize-handle" data-direction="{direction}" '
+        f'aria-label="Resize {label}" aria-describedby="resize-hint" '
+        'title="Drag to resize, or use arrow keys (Shift for larger steps)"></button>'
+        for direction, label in (
+            ("n", "top edge"), ("e", "right edge"), ("s", "bottom edge"), ("w", "left edge"),
+            ("ne", "top-right corner"), ("se", "bottom-right corner"),
+            ("sw", "bottom-left corner"), ("nw", "top-left corner"),
+        )
+    )
+    hint = "Fixed mobile preview" if mobile else "Drag any border or corner to resize"
+    reset = "" if mobile else '<button type="button" class="reset" id="reset-size">Reset size</button>'
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="{escape(outer_policy, quote=True)}">
-<style>
-* {{ box-sizing: border-box; }}
-body {{ margin: 0; padding: 2px; background: transparent; font: 12px system-ui, sans-serif; }}
-.browser {{ width: {width}; max-width: 100%; margin: 0 auto; border: 1px solid #dce1d8;
-  border-radius: 12px; overflow: hidden; background: #fff; }}
-.bar {{ height: 36px; display: flex; align-items: center; gap: 5px;
-  padding: 0 12px; background: #f1f3ef; border-bottom: 1px solid #e2e5de; }}
-.dot {{ width: 7px; height: 7px; border-radius: 100%; background: #c6cdc1; }}
-.address {{ color: #647164; margin-left: 12px; }}
-iframe {{ display: block; width: 100%; height: 568px; border: 0; background: white; }}
-</style></head><body><div class="browser">
+<style>{PREVIEW_STYLES}</style></head><body data-resizable="{str(not mobile).lower()}">
+<div class="toolbar"><span class="hint" id="resize-hint">{hint}</span>
+<output class="dimensions" id="viewport-size" aria-label="Preview dimensions"></output>{reset}</div>
+<div class="stage" id="preview-stage"><div class="browser" id="preview-window"><div class="surface">
 <div class="bar" aria-hidden="true"><i class="dot"></i><i class="dot"></i><i class="dot"></i>
 <span class="address">mockup.preview</span></div>
-<iframe title="Mockup design" sandbox="allow-scripts allow-forms" referrerpolicy="no-referrer"
+<iframe id="design-frame" title="Mockup design" sandbox="allow-scripts allow-forms" referrerpolicy="no-referrer"
   allow="geolocation 'none'; camera 'none'; microphone 'none'"
   srcdoc="{escape(document, quote=True)}"></iframe>
-</div></body></html>"""
+</div>{handles}</div></div><script id="preview-controls">{PREVIEW_SCRIPT}</script></body></html>"""

@@ -29,7 +29,8 @@ def test_untrusted_html_cannot_break_out_of_nested_sandbox():
     parser = Frames()
     parser.feed(preview_document(hostile))
     assert len(parser.frames) == 1
-    assert parser.scripts == 0
+    # Exactly one trusted wrapper script, with the hostile script still escaped.
+    assert parser.scripts == 1
     frame = parser.frames[0]
     assert set(frame["sandbox"].split()) == {"allow-scripts", "allow-forms"}
     assert "allow-same-origin" not in frame["sandbox"]

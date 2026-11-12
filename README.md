@@ -25,7 +25,7 @@ either image or sent to the frontend.
 
 1. Choose **Sonnet 5.5** (default), **Opus 5.5**, **Haiku 5.5**, or **Fable 5.2**.
 2. Enter your design brief, in your preferred language, and click **Generate mockup**.
-3. Inspect the desktop/mobile preview, view the HTML source, or download HTML.
+3. Inspect the **Personalize** or **Mobile** preview, view the HTML source, or download HTML.
 4. Read the estimated request cost below the result. Use **Clear everything**
    to empty the prompt, remove the result, reset the model/preview defaults,
    and return the displayed cost to zero before a new request.
@@ -33,6 +33,19 @@ either image or sent to the frontend.
 The result names the model that generated it. The selected model is never
 silently substituted. Only the latest result is retained in the current
 Streamlit session; there is no chat history, database, or application file store.
+
+**Personalize** replaces the former Desktop mode. Drag any preview border or
+corner to change its width and height; the dimensions show the actual viewport
+in CSS pixels. **Reset size** restores the initial size. You can also focus a
+resize handle and use arrow keys (Shift for larger steps). Width stays within
+the available column; viewport height can range from 240 to 1,200 pixels, and
+the page grows to fit taller previews. **Mobile** is a fixed 390 × 568 preset,
+constrained to the available width on narrower screens.
+
+Resizing keeps the generated app running without another API request. Responsive
+CSS adapts to the new viewport; fixed-width designs keep their own layout.
+Switching presets or generating a new result restores the initial dimensions.
+The original source and download are unchanged.
 
 Claude returns text, so this project requests complete, self-contained HTML/CSS/JavaScript
 documents. Visual maps, icons, and illustrations can use inline SVG/CSS and
@@ -68,7 +81,7 @@ rates. Output usage already includes reasoning tokens. **Cost breakdown** shows
 the input and output portions. A second result replaces the previous estimate;
 it is not a running session total. Clearing removes the displayed estimate and
 does not change AWS usage that has already been billed. The configured mode is
-preserved when clearing, while the model resets to Sonnet and preview to Desktop.
+preserved when clearing, while the model resets to Sonnet and preview to Personalize.
 
 Rates are maintained in `backend/pricing.py`, checked on 2026-11-11 against
 [published model pricing](https://platform.claude.com/docs/en/about-claude/pricing)
