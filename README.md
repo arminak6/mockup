@@ -87,7 +87,7 @@ or **SVG stroke**), then click a palette color or choose a **Custom color**.
 The preview updates immediately, preserving the running app's state. You can
 adjust several properties or select another element before accepting.
 
-**Accept color changes** saves the colors; **Undo color preview** discards them.
+**Accept local changes** saves the colors; **Undo local preview** discards them.
 The existing **Accept changes** and **Undo** controls work too, including Undo
 after acceptance. Accept or undo a color preview before requesting a model edit.
 Color changes make no backend/model request and leave the latest request cost
@@ -102,6 +102,28 @@ show a white swatch. Changes target one unique element rather than shared CSS
 classes; for elements without stable IDs, the target follows its DOM position
 and may move if the prototype reorders its content.
 
+### Change written text locally
+
+In **Personalize**, enable **Select and edit** and click a heading, paragraph,
+label, button text, or SVG text. **Selected text** appears on the left. Enter
+the **Replacement text** and click **Preview text**. **Accept local changes**
+saves the proposal; **Undo local preview** discards it. You can stage text and
+color changes together, including several selected elements, before accepting.
+
+Text changes are plain text: `<b>hello</b>` displays literally. Existing child
+icons, formatting, spacing and click handlers are preserved. If an element has
+several direct text segments, choose a **Text segment**; for nested labels, click
+the text element itself. Form field values, placeholders, CSS-generated text,
+and words drawn into photos/canvas require a model edit instead.
+
+Edits update the running preview without another model request or added cost.
+Accepted HTML contains scoped text settings and a small script so dynamically
+recreated elements retain their edited labels. Targets without stable IDs follow
+DOM position; text segments follow their position among an element's child nodes.
+Review changes if the prototype reorders its content. Acceptance, downloads and
+the ten-version Undo history work the same way as for colors. Clear everything
+removes text proposals and resets the cost display as well.
+
 Claude returns text, so this project requests complete, self-contained HTML/CSS/JavaScript
 documents. Visual maps, icons, and illustrations can use inline SVG/CSS and
 embedded image data. Inline JavaScript runs in an isolated preview: buttons,
@@ -109,7 +131,7 @@ toggles, filters, marker details, forms, and screen navigation can work with
 sample data held in memory. A location button simulates choosing a demo
 territory. Real geolocation, remote assets, external map services, and live data
 requests remain unavailable. The HTML download contains the accepted document,
-including accepted local color settings, so inspect it before opening untrusted
+including accepted local text/color settings, so inspect it before opening untrusted
 output outside the sandbox.
 
 The generated app runs in a nested iframe with scripts and local form handling

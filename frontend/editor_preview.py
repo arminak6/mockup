@@ -16,7 +16,7 @@ def document_revision(html: str) -> str:
     return sha256(html.encode("utf-8")).hexdigest()
 
 
-def editable_preview(html: str, *, selecting: bool, color_preview: list | None = None):
+def editable_preview(html: str, *, selecting: bool, color_preview: list | None = None, text_preview: list | None = None):
     # Register in the current Streamlit runtime, rather than a cached module's
     # earlier runtime (also matters for isolated AppTest sessions).
     editor_component = components.component(
@@ -32,6 +32,7 @@ def editable_preview(html: str, *, selecting: bool, color_preview: list | None =
     result = editor_component(
         key="editable_preview", height="content",
         data={"revision": revision, "token": identity[1], "selecting": selecting, "colorPreview": color_preview or [],
+              "textPreview": text_preview or [],
               "document": preview_document(html, editor_channel=identity[1])},
         on_selected_change=lambda: None,
     )

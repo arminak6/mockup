@@ -86,11 +86,12 @@ be part of a larger map: when the instruction concerns map locations, update
 that map's data/rendering and sizing, not only the decorative shape. Preserve
 existing locations unless removal was requested. Check that added and existing
 markers are fully inside the visible map (no slice cropping or covered points).
-Scripts marked data-mockup-local-colors="data" or "runtime" are intentional
-saved color settings, not editor instrumentation. Preserve them for unrelated
-edits. If the instruction changes a saved target's color, update or remove its
-matching JSON rule as well, so the saved override cannot restore the old color.
-Keep selectors aligned with any deliberately changed element identifiers.
+Scripts marked data-mockup-local-colors or data-mockup-local-text ("data" and
+"runtime") are intentional saved settings, not editor instrumentation. Preserve
+them for unrelated edits. If the instruction changes a saved target's color or
+text, update or remove the matching JSON rule so it cannot restore the old value.
+Text rules target a direct text node's childNodes index and contain plain text.
+Keep selectors/indices aligned with deliberately changed identifiers or markup.
 Return the ENTIRE updated standalone HTML document, with all
 unchanged sections included. Never return a patch, partial fragment, ellipses,
 markdown, TODO placeholders, selection overlays, or editor instrumentation.

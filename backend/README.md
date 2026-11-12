@@ -18,9 +18,9 @@ The frontend runs generated code in an opaque-origin nested sandbox with
 block network requests and external frame navigation. A fixed `about:srcdoc`
 base keeps fragment links local while preserving their attributes for scripts.
 The API returns the generated HTML unchanged. The frontend can also apply local
-color edits without calling this API or AWS; accepted downloads include those
+text/color edits without calling this API or AWS; accepted downloads include those
 scoped settings and their small persistence script. Model-edit instructions
-preserve saved colors and require updating matching rules when changing them.
+preserve saved text/colors and require updating matching rules when changing them.
 Older static results need
 regeneration; this change does not automatically implement missing event handlers.
 

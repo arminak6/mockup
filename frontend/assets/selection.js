@@ -6,6 +6,16 @@
   const usable = element => element instanceof Element && !ignored.has(element.localName) &&
     !element.closest('[data-mockup-editor]');
 
+  function textNodesFor(element) {
+    if (['script', 'style', 'template', 'noscript', 'textarea', 'input', 'select', 'option'].includes(element.localName)) return [];
+    const nodes = [];
+    [...element.childNodes].forEach((node, index) => {
+      if (node.nodeType !== Node.TEXT_NODE || index > 2000 || node.data.length > 4000) return;
+      if (node.data.trim() || node.data === '') nodes.push({index, text: node.data.trim()});
+    });
+    return nodes.length <= 20 ? nodes : [];
+  }
+
   function colorsFor(element) {
     const style = getComputedStyle(element), colors = {};
     const canvas = document.createElement('canvas'); canvas.width = canvas.height = 1;
@@ -81,7 +91,7 @@
       selector, tag: element.localName.slice(0, 80),
       text: (element.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 500),
       html: clone.outerHTML.slice(0, 16000),
-    }, colors: colorsFor(element) }, '*');
+    }, colors: colorsFor(element), textNodes: textNodesFor(element) }, '*');
   }
 
   window.addEventListener('message', event => {
@@ -94,6 +104,8 @@
       select(selected.parentElement);
     } else if (packet.type === 'mockup-color-preview' && Array.isArray(packet.changes)) {
       window.__mockupStudioColors?.setPreview(packet.changes);
+    } else if (packet.type === 'mockup-text-preview' && Array.isArray(packet.changes)) {
+      window.__mockupStudioTexts?.setPreview(packet.changes);
     }
   });
   document.addEventListener('pointerover', event => {
@@ -114,8 +126,9 @@
     if (!enabled || event.key !== 'Escape') return;
     event.preventDefault(); event.stopImmediatePropagation();
     selected = null; hovered = null; highlight(null);
-    parent.postMessage({ type: 'mockup-selection', channel, selection: null, colors: {} }, '*');
+    parent.postMessage({ type: 'mockup-selection', channel, selection: null, colors: {}, textNodes: [] }, '*');
   }, true);
   document.addEventListener('scroll', () => highlight(hovered || selected), true);
   window.addEventListener('resize', () => highlight(hovered || selected));
+  window.addEventListener('mockup-text-updated', () => highlight(hovered || selected));
 })();

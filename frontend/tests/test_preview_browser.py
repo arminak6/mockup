@@ -12,6 +12,7 @@ import pytest
 
 from frontend.preview import preview_document
 from frontend.colors import apply_color_rules
+from frontend.texts import apply_text_rules
 
 
 @pytest.fixture
@@ -384,6 +385,94 @@ document.getElementById('render').onclick=render;render();</script></body></html
         page.locator("#dot").click()
         assert page.locator("#count").inner_text() == "2"
         assert page.locator("#other").evaluate("e=>getComputedStyle(e).stroke") == "rgb(255, 165, 0)"
+        assert state["requests"] == 1
+    finally:
+        page.close()
+
+
+def test_local_text_preview_keeps_icons_handlers_spacing_and_color_proposals(browser, preview_host):
+    from playwright.sync_api import expect
+    url, state = preview_host
+    channel = "d" * 32
+    state["editor_channel"] = channel
+    state["html"] = '''<!doctype html><html><body>
+<button id="a"><svg id="icon" width="24" height="24"><circle cx="12" cy="12" r="8" fill="blue"/></svg> Save </button>
+<button id="b">Other</button><p id="formatted">One <strong>bold</strong> two</p><output id="count">0</output><output id="icons">0</output>
+<script>document.getElementById('a').addEventListener('click',()=>document.getElementById('count').textContent++);
+document.getElementById('icon').addEventListener('click',()=>document.getElementById('icons').textContent++);</script></body></html>'''
+    page = browser.new_page()
+    try:
+        page.goto(url)
+        controls = page.frame_locator("#preview")
+        design = controls.frame_locator('iframe[title="Mockup design"]')
+
+        def send(packet):
+            page.locator("#preview").evaluate("(frame, packet) => frame.contentWindow.postMessage(packet, '*')", {"channel": channel, **packet})
+
+        design.locator("#a").click(position={"x": 45, "y": 12})
+        expect(design.locator("#count")).to_have_text("1")
+        send({"type": "mockup-select-mode", "enabled": True})
+        expect(controls.get_by_role("button", name="Select parent", exact=True)).to_be_enabled()
+        design.locator("#a").click(position={"x": 45, "y": 12})
+        page.wait_for_function("() => window.selections.length === 1")
+        assert page.evaluate("window.selections[0].textNodes") == [{"index": 1, "text": "Save"}]
+        send({"type": "mockup-color-preview", "changes": [{"selector": "#a", "property": "color", "value": "#16A34A"}]})
+        replacement = 'Continua <img src=x onerror=alert(1)> 🚀'
+        send({"type": "mockup-text-preview", "changes": [
+            {"selector": "#a", "index": 1, "value": replacement},
+            {"selector": "#formatted", "index": 2, "value": "end"},
+        ]})
+        expect(design.locator("#a")).to_have_text(replacement)
+        expect(design.locator("#a")).to_have_css("color", "rgb(22, 163, 74)")
+        assert design.locator("#a img").count() == 0
+        assert design.locator("#icon circle").count() == 1
+        assert design.locator("#formatted").text_content() == "One bold end"
+        assert design.locator("#formatted strong").inner_text() == "bold"
+        assert design.locator("#b").inner_text() == "Other"
+        expect(design.locator("#count")).to_have_text("1")
+        send({"type": "mockup-select-mode", "enabled": False})
+        expect(controls.get_by_role("button", name="Select parent", exact=True)).to_be_disabled()
+        design.locator("#icon").click()
+        expect(design.locator("#count")).to_have_text("2")
+        expect(design.locator("#icons")).to_have_text("1")
+        send({"type": "mockup-text-preview", "changes": []})
+        expect(design.locator("#a")).to_have_text("Save")
+        assert design.locator("#formatted").text_content() == "One bold two"
+        expect(design.locator("#a")).to_have_css("color", "rgb(22, 163, 74)")
+        expect(design.locator("#count")).to_have_text("2")
+        assert state["requests"] == 1
+    finally:
+        page.close()
+
+
+def test_accepted_text_export_survives_dynamic_rendering_with_working_svg_and_colors(browser, preview_host):
+    from playwright.sync_api import expect
+    url, state = preview_host
+    source = '''<!doctype html><html><body><div id="buttons"></div><button id="render">Render again</button>
+<svg width="200" height="50"><text id="label" x="10" y="25">North</text></svg><p id="other">Keep me</p><output id="count">0</output>
+<script>function render(){document.getElementById('buttons').innerHTML='<button id="a"><svg width="24" height="24"><circle cx="12" cy="12" r="8"/></svg> Save </button>';
+document.getElementById('a').onclick=()=>document.getElementById('count').textContent++;}
+document.getElementById('render').onclick=render;render();</script></body></html>'''
+    colored = apply_color_rules(source, [{"selector": "#a", "property": "background-color", "value": "#16A34A"}])
+    state["html"] = apply_text_rules(colored, [
+        {"selector": "#a", "index": 1, "value": "Continua 🚀"},
+        {"selector": "#label", "index": 0, "value": "South"},
+    ])
+    state["standalone"] = True
+    page = browser.new_page()
+    try:
+        page.goto(url)
+        expect(page.locator("#a")).to_have_text("Continua 🚀")
+        expect(page.locator("#label")).to_have_text("South")
+        expect(page.locator("#a")).to_have_css("background-color", "rgb(22, 163, 74)")
+        page.locator("#a").click()
+        expect(page.locator("#count")).to_have_text("1")
+        page.locator("#render").click()
+        expect(page.locator("#a")).to_have_text("Continua 🚀")
+        assert page.locator("#a svg circle").count() == 1
+        page.locator("#a").click()
+        expect(page.locator("#count")).to_have_text("2")
+        assert page.locator("#other").inner_text() == "Keep me"
         assert state["requests"] == 1
     finally:
         page.close()

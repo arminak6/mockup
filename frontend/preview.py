@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 
 from frontend.colors import COLOR_RUNTIME
+from frontend.texts import TEXT_RUNTIME
 
 
 ASSETS = Path(__file__).parent / "assets"
@@ -99,7 +100,8 @@ def preview_document(html: str, *, mobile: bool = False, editor_channel: str | N
     if editor_channel is not None and not re.fullmatch(r"[0-9a-f]{32}", editor_channel):
         raise ValueError("Invalid preview channel.")
     selection_script = "" if editor_channel is None else (
-        '<script>' + COLOR_RUNTIME + '</script><script>' + SELECTION_SCRIPT.replace("__EDITOR_CHANNEL__", editor_channel) + '</script>'
+        '<script>' + COLOR_RUNTIME + '</script><script>' + TEXT_RUNTIME + '</script><script>'
+        + SELECTION_SCRIPT.replace("__EDITOR_CHANNEL__", editor_channel) + '</script>'
     )
     document = (
         '<!doctype html><meta charset="utf-8">'

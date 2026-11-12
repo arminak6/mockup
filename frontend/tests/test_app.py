@@ -201,7 +201,7 @@ def test_local_color_proposal_accept_and_undo_never_call_model_or_change_cost(ba
     app.run()
     app.button(key="color_preset_green").click().run()
     assert not app.exception
-    assert app.session_state["pending_kind"] == "color"
+    assert app.session_state["pending_kind"] == "local"
     assert app.session_state["result"].html == ORIGINAL
     assert '#16A34A' in app.session_state["pending_result"].html
     assert app.metric[0].value == "$0.024200"
@@ -210,7 +210,7 @@ def test_local_color_proposal_accept_and_undo_never_call_model_or_change_cost(ba
     app.color_picker(key="color_value").set_value("#112233").run()
     assert not app.exception
     assert len(app.session_state["color_changes"]) == 2
-    app.button(key="accept_colors").click().run()
+    app.button(key="accept_local").click().run()
     assert not app.exception
     assert app.session_state["pending_result"] is None
     assert '#112233' in app.session_state["result"].html
@@ -227,7 +227,7 @@ def test_discard_color_preview_and_clear_reset_color_state_without_inference(bac
     app.session_state["color_value"] = "#193E59"
     app.run()
     app.button(key="color_preset_red").click().run()
-    app.button(key="undo_colors").click().run()
+    app.button(key="undo_local").click().run()
     assert not app.exception
     assert app.session_state["pending_result"] is None
     assert app.session_state["result"].html == ORIGINAL
@@ -237,4 +237,54 @@ def test_discard_color_preview_and_clear_reset_color_state_without_inference(bac
     assert app.session_state["result"] is None
     assert app.metric[0].value == "$0.000000"
     assert not app.session_state["color_changes"]
+    assert len(backend["requests"]) == 1
+
+
+def test_local_text_and_color_review_share_history_without_inference(backend):
+    app, _ = start_editable_app(backend)
+    app.session_state["selection_text_nodes"] = [{"index": 0, "text": "Save"}]
+    app.session_state["text_node_index"] = 0
+    app.session_state["local_text_value"] = "Save"
+    app.session_state["selection_colors"] = {"background-color": "#193E59"}
+    app.session_state["color_property"] = "background-color"
+    app.session_state["color_value"] = "#193E59"
+    app.run()
+    app.text_area(key="local_text_value").set_value("Continua <b>ora</b> 🚀")
+    app.button(key="preview_text").click().run()
+    assert not app.exception
+    assert app.session_state["result"].html == ORIGINAL
+    assert app.session_state["text_changes"] == [{"selector": "#save", "index": 0, "value": "Continua <b>ora</b> 🚀"}]
+    assert next(button for button in app.button if button.label == "Propose changes").disabled
+    app.button(key="color_preset_green").click().run()
+    assert not app.exception
+    app.button(key="accept_local").click().run()
+    assert not app.exception
+    html = app.session_state["result"].html
+    assert 'data-mockup-local-text="data"' in html and 'data-mockup-local-colors="data"' in html
+    assert not app.session_state["text_changes"] and not app.session_state["color_changes"]
+    app.button(key="undo_changes").click().run()
+    assert app.session_state["result"].html == ORIGINAL
+    assert app.metric[0].value == "$0.024200"
+    assert len(backend["requests"]) == 1
+
+
+def test_text_segment_selection_preview_undo_and_clear(backend):
+    app, _ = start_editable_app(backend)
+    app.session_state["selection_text_nodes"] = [{"index": 0, "text": "First"}, {"index": 2, "text": "Last"}]
+    app.session_state["text_node_index"] = 0
+    app.session_state["local_text_value"] = "First"
+    app.run()
+    app.selectbox(key="text_node_index").select(2).run()
+    assert app.text_area(key="local_text_value").value == "Last"
+    app.text_area(key="local_text_value").set_value("")
+    app.button(key="preview_text").click().run()
+    assert not app.exception
+    assert app.session_state["text_changes"] == [{"selector": "#save", "index": 2, "value": ""}]
+    app.button(key="undo_local").click().run()
+    assert app.session_state["result"].html == ORIGINAL
+    assert app.session_state["pending_result"] is None
+    assert not app.session_state["text_changes"]
+    app.button(key="clear_workspace").click().run()
+    assert not app.session_state["selection_text_nodes"]
+    assert app.metric[0].value == "$0.000000"
     assert len(backend["requests"]) == 1

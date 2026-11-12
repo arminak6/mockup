@@ -5,6 +5,7 @@ export default function({data, parentElement, setTriggerValue}) {
   const syncMode = () => {
     frame.contentWindow?.postMessage({type: 'mockup-select-mode', channel: data.token, enabled: data.selecting === true}, '*');
     frame.contentWindow?.postMessage({type: 'mockup-color-preview', channel: data.token, changes: data.colorPreview || []}, '*');
+    frame.contentWindow?.postMessage({type: 'mockup-text-preview', channel: data.token, changes: data.textPreview || []}, '*');
   };
   const measure = () => {
     const document = frame.contentDocument;
@@ -38,7 +39,9 @@ export default function({data, parentElement, setTriggerValue}) {
         if (properties.has(property) && typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)) colors[property] = value;
       });
     }
-    setTriggerValue('selected', {revision: data.revision, selection, colors});
+    const textNodes = Array.isArray(packet.textNodes) && packet.textNodes.length <= 20 ? packet.textNodes.filter(item =>
+      item && Number.isInteger(item.index) && item.index >= 0 && item.index <= 2000 && typeof item.text === 'string' && item.text.length <= 4000) : [];
+    setTriggerValue('selected', {revision: data.revision, selection, colors, textNodes});
   };
   window.addEventListener('message', receive);
   frame.addEventListener('load', loaded);
