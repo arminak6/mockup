@@ -288,3 +288,81 @@ def test_text_segment_selection_preview_undo_and_clear(backend):
     assert not app.session_state["selection_text_nodes"]
     assert app.metric[0].value == "$0.000000"
     assert len(backend["requests"]) == 1
+
+
+def test_whole_mockup_edit_without_selection_accept_undo_and_latest_cost(backend):
+    app, payload = start_editable_app(backend)
+    app.session_state["selecting"] = True
+    app.radio(key="edit_scope").set_value("whole").run()
+    assert not app.exception
+    assert app.session_state["selection"] is None
+    assert not app.session_state["selecting"] and app.toggle(key="selecting").disabled
+    assert next(button for button in app.button if button.label == "Propose changes").disabled is False
+    # Empty instructions remain local validation, with the previous cost intact.
+    next(button for button in app.button if button.label == "Propose changes").click().run()
+    assert app.error and app.metric[0].value == "$0.024200"
+    assert len(backend["requests"]) == 1
+    payload["html"] = CHANGED
+    payload["model"] = "opus-5.5"
+    payload["cost"] = {**payload["cost"], "input_usd": "0.00440000", "output_usd": "0.04400000", "total_usd": "0.04840000"}
+    backend["body"] = json.dumps(payload).encode()
+    app.selectbox(key="edit_model").select("opus-5.5")
+    app.text_area(key="edit_instruction").set_value("Use a dark theme throughout")
+    next(button for button in app.button if button.label == "Propose changes").click().run()
+    assert not app.exception
+    assert backend["requests"][-1] == ("/api/mockups/edits", {
+        "source_html": ORIGINAL, "scope": "whole", "instruction": "Use a dark theme throughout", "model": "opus-5.5",
+    })
+    assert app.session_state["result"].html == ORIGINAL
+    assert app.session_state["pending_result"].html == CHANGED
+    assert app.radio(key="edit_scope").disabled
+    app.button(key="accept_changes").click().run()
+    assert app.session_state["result"].html == CHANGED
+    assert app.session_state["edit_scope"] == "whole"
+    app.button(key="undo_changes").click().run()
+    assert app.session_state["result"].html == ORIGINAL
+    assert app.metric[0].value == "$0.048400"
+    assert len(backend["requests"]) == 2
+    app.button(key="clear_workspace").click().run()
+    assert app.session_state["edit_scope"] == "selected"
+    assert app.metric[0].value == "$0.000000"
+
+
+def test_whole_edit_works_in_mobile_and_failed_request_keeps_accepted_html(backend):
+    app, _ = start_editable_app(backend)
+    app.radio(key="edit_scope").set_value("whole").run()
+    app.radio(key="device").set_value("Mobile").run()
+    assert not app.exception
+    app.text_area(key="edit_instruction").set_value("Add a Settings screen")
+    backend["status"] = 503
+    next(button for button in app.button if button.label == "Propose changes").click().run()
+    assert not app.exception
+    assert app.error and app.session_state["result"].html == ORIGINAL
+    assert app.session_state["pending_result"] is None
+    assert app.metric[0].value == "Unavailable"
+    assert len(backend["requests"]) == 2
+    assert backend["requests"][-1][1]["scope"] == "whole"
+
+
+def test_scope_switch_preserves_draft_and_pending_local_edits_block_model_requests(backend):
+    app, _ = start_editable_app(backend)
+    # AppTest does not submit buffered form input on an unrelated widget event;
+    # preserve the stored draft here, and cover browser-buffered drafts in QA.
+    app.session_state["edit_instruction"] = "Change the app theme"
+    app.run()
+    assert app.text_area(key="edit_instruction").value == "Change the app theme"
+    app.radio(key="edit_scope").set_value("whole").run()
+    assert app.text_area(key="edit_instruction").value == "Change the app theme"
+    app.radio(key="edit_scope").set_value("selected").run()
+    assert app.session_state["selection"] is None
+    assert next(button for button in app.button if button.label == "Propose changes").disabled
+    app.session_state["selection"] = dict(SELECTION)
+    app.session_state["selection_colors"] = {"color": "#FFFFFF"}
+    app.session_state["color_property"] = "color"
+    app.session_state["color_value"] = "#FFFFFF"
+    app.run()
+    app.button(key="color_preset_green").click().run()
+    assert not app.exception
+    assert app.radio(key="edit_scope").disabled
+    assert next(button for button in app.button if button.label == "Propose changes").disabled
+    assert len(backend["requests"]) == 1

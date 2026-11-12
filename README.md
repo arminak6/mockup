@@ -49,9 +49,15 @@ CSS adapts to the new viewport; fixed-width designs keep their own layout.
 Switching presets or generating a new result restores the initial dimensions.
 The original source and download are unchanged.
 
-## Edit a selected part
+## Edit a mockup
 
-1. In a generated API result, choose **Personalize** and enable **Select and edit**.
+Choose **Edit selected part** for a specific element or **Edit whole mockup**
+for general changes. Both model-edit options use the current accepted HTML,
+the chosen **Edit model**, and the same proposal, cost and Undo workflow.
+
+### Edit a selected part
+
+1. Choose **Personalize**, **Edit selected part**, and enable **Select and edit**.
 2. Click the element to change. It is highlighted without activating its normal
    action. **Select parent** expands the selection to its containing section;
    Escape clears it. Turn selection off to interact with the app normally.
@@ -78,6 +84,22 @@ and selection/resize helpers are never part of the source or downloads. Editing
 is available for API results; configured demo mode continues to make no AWS calls.
 Accept, Undo, selection and resizing do not call a model. Failed edits preserve
 the accepted result. Applying a version reloads the prototype's demo state.
+
+### Edit the whole mockup
+
+Choose **Edit whole mockup** under **Edit scope**. No element selection is needed.
+Choose an **Edit model**, enter an instruction in **Describe your changes**, and
+click **Propose changes**. Examples: "use a dark theme throughout," "make all
+text easier to read," or "add a Settings screen with working navigation."
+This works with both **Personalize** and **Mobile** previews.
+
+The model receives the current accepted HTML and the general instruction, with
+guidance to apply the change across relevant screens while preserving unrelated
+content and behavior. It is a new model request with the usual estimated cost.
+Review the proposed preview/source, then **Accept changes** or **Undo**. Downloads
+keep the accepted version until acceptance. Failed requests preserve the current
+mockup; retrying is manual. Scope switches do not call a model. Finish any pending
+local text/color proposal before switching scope or requesting a model edit.
 
 ### Change colors locally
 

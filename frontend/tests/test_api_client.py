@@ -24,6 +24,26 @@ def test_edit_contract_over_http_preserves_context_and_cost(backend):
     assert result.cost.total_usd == Decimal("0.02420000")
 
 
+@pytest.mark.parametrize("model", ["sonnet-5.5", "opus-5.5", "haiku-5.5", "fable-5.2"])
+def test_whole_edit_contract_omits_selection_and_preserves_model_cost(backend, model):
+    payload = json.loads(backend["body"])
+    payload["model"] = model
+    backend["body"] = json.dumps(payload).encode()
+    html = '<!doctype html><html><body><h1>Keep this app</h1></body></html>'
+    result = edit_mockup(html, None, "  Make the whole app dark  ", model, scope="whole")
+    assert backend["requests"] == [("/api/mockups/edits", {
+        "source_html": html, "scope": "whole", "instruction": "Make the whole app dark", "model": model,
+    })]
+    assert result.model == model and result.cost.total_usd == Decimal("0.02420000")
+
+
+@pytest.mark.parametrize("scope,selection,instruction", [("unknown", None, "Change it"), ("whole", {}, "Change it"), ("whole", None, " ")])
+def test_invalid_whole_edit_is_not_sent(backend, scope, selection, instruction):
+    with pytest.raises(ApiError):
+        edit_mockup("<html></html>", selection, instruction, "sonnet-5.5", scope=scope)
+    assert not backend["requests"]
+
+
 @pytest.mark.parametrize("selection,instruction", [(None, "Change it"), ({}, "Change it"),
     ({"selector": "x", "tag": "<script>", "text": "", "html": "x"}, "Change it"),
     ({"selector": "x", "tag": "p", "text": "", "html": "x"}, " ")])

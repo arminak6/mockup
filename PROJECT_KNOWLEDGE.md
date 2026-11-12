@@ -1,14 +1,14 @@
 ﻿# Project Knowledge
 
 ## Purpose and current state
-- Mockup generator with selected-element model editing and free local text/color editing; Streamlit UI and FastAPI / AWS Bedrock backend.
+- Mockup generator with selected-part/whole-mockup model editing and free local text/colors; Streamlit UI and FastAPI / AWS Bedrock backend.
 - User chooses Sonnet 5.5 (default), Opus 5.5, Haiku 5.5, or Fable 5.2.
-- All four models generated real HTML; full BEALERT brief verified with Sonnet and Haiku. Fable's required retention opt-in is enabled with user approval.
+- All four models generated real HTML; BEALERT verified with Sonnet/Haiku. Fable retention opt-in enabled with user approval.
 - Docker Compose starts both services. UI: localhost:8501; API/docs: localhost:8000/docs.
 
 ## Architecture and data flow
-- `frontend/app.py`: generation, accepted result, one pending proposal (`pending_kind`: model/local; legacy color supported), 10-version Undo, Personalize/Mobile, source/download and latest cost. Clear resets state/cost, model to Sonnet and preview to Personalize. No sidebar/examples; old Desktop values migrate.
-- `frontend/api_client.py`: one POST `/api/mockups` or `/api/mockups/edits`; validates model/response/context and maps safe errors. Edits send full HTML, DOM locator/snapshot and instruction.
+- `frontend/app.py`: generation, accepted HTML, one model/local proposal (legacy color supported), 10-version Undo, source/download/latest cost. Edit scope defaults to selected; whole needs no selection and also works in Mobile. Scope switch clears selection, preserves draft, makes no inference; pending edits lock scope. Clear resets state/cost, model Sonnet, Personalize and selected scope.
+- `frontend/api_client.py`: one POST `/api/mockups` or `/api/mockups/edits`; validates model/response/context. Edits send full accepted HTML/instruction; selected includes DOM locator/snapshot, whole sends scope=whole without selection. Legacy selected payloads remain valid.
 - `frontend/preview.py`: opaque sandbox (`allow-scripts allow-forms`, no same-origin). CSP blocks network/navigation; about:srcdoc base preserves local fragment links/JS selectors. Preview instrumentation never alters source/downloads.
 - `frontend/assets/preview.js` and preview.css: eight resize handles, keyboard arrows, dimensions and Reset. Personalize fits column width, height 240–1200px; Streamlit height=content follows it. Mobile 390×568, width-constrained on narrow screens. Resizing preserves runtime; presets/new results reset sizes. Hidden tabs ignore zero widths.
 - `frontend/editor_preview.py` and assets/editor_bridge.js: V2 component for API Personalize, trusted outer iframe/opaque child, bounded selection/color messages checked by hash/channel/source window. Register in current runtime; trigger properties must not have persistent defaults. Keep layout positions stable (proposal status has a permanent container) to avoid remounting a running preview.
@@ -16,12 +16,12 @@
 - `frontend/local_controls.py`: left-column text/segment editor and 8-color palette/custom picker; no HTTP/AWS calls. `text_changes`/`color_changes` stage one combined proposal. Accepted HTML stays the live iframe base; bounded rules update it without resetting runtime. Preview text stages a draft. Accept local changes/Undo local preview share model-edit history; finish local proposals before model edits.
 - `frontend/local_edits.py`: shared HTML settings parser/serializer, conservative unique-ID/nth-of-type selectors and 2 MiB cap. `colors.py`/`texts.py` validate up to 200 rules each. Accepted HTML adds JSON/runtime pairs. assets/color_runtime.js handles !important/dynamic nodes; assets/text_runtime.js updates direct Text.data safely, preserving child markup/events/spacing. Undo restores originals. Background changes flatten images/gradients; input placeholders, raster/canvas and CSS-generated text require model edits.
 - `frontend/demo.py` and `frontend/assets/demo.html`: optional, explicitly fixed demo via server-side UI_MODE=demo; no AWS calls and model selector disabled. UI_MODE=api is the default; mode is no longer selected in the UI.
-- `backend/app.py`: FastAPI health/catalogue, generation and POST `/api/mockups/edits`, typed schemas and safe errors. Edit source is complete HTML <=2 MiB; instruction 1–4000 chars; selection locator/tag/text/HTML limits 2000/80/500/16000 chars. Extra fields rejected before inference.
+- `backend/app.py`: health/catalogue, generation and `/api/mockups/edits`. Scope defaults selected (selection required); whole omits selection (null allowed). Mismatches/unknown scopes/extra fields reject before inference. Complete source <=2 MiB; instruction 1–4000 chars; selection locator/tag/text/HTML caps 2000/80/500/16000.
 - `backend/models.py`: four-model allowlist; EU profiles from Frankfurt for Sonnet/Opus/Haiku, global Fable profile; explicit per-model routing overrides must preserve model identity.
 - `backend/config.py`: reads credentials and configuration without exposing secrets.
-- `backend/generator.py`: one Converse call, adaptive medium effort, two slots, no retries/fallbacks. Edit prompt requests full HTML/minimal changes, preserving unrelated content/IDs/handlers and saved text/color rules; matching overrides must be updated when changed. Rejects incomplete/truncated/refused output; excludes reasoning.
+- `backend/generator.py`: one Converse call, adaptive medium effort, two slots, no retries/fallbacks. Common preservation/full-HTML edit prompt plus selected/whole guidance. Whole revises relevant screens/styles/navigation without starting from scratch; selected stays scoped. Saved text/color overrides must be updated when changed. Rejects incomplete/truncated/refused output; excludes reasoning.
 - `backend/pricing.py`: Decimal estimates from AWS usage (including reasoning) and profile routing (global 1.0, geographic 1.1); rates verified 2026-11-11. Includes Haiku's >100K input tier; missing/unsupported/cache usage is unpriced. Rate table and refresh guidance: backend/README.md.
-- Results include actual model/profile/region/route, elapsed time, AWS usage and optional decimal-string cost. Backend is stateless; only session-local accepted/proposed/Undo versions are held by the frontend. No chat history or running billing total.
+- Responses include model/profile/region/route, elapsed time, usage and optional decimal-string cost. Backend stateless; accepted/proposed/Undo versions are session-local. No chat history/billing total.
 
 ## Important paths
 - `docker-compose.yml`: backend/frontend builds, health dependency, loopback-only ports, backend-only read-only credential mount.
@@ -59,7 +59,7 @@
 - One chosen model per submission; no silent substitutions, region fallback, or automatic inference retries.
 - Accept promotes pending HTML, saving the previous version (max 10). Undo discards a proposal or restores a version. Failed edits preserve accepted HTML. Preview/source show proposals; downloads remain accepted. Accepted version changes reload demo state; local text/color preview/rollback does not.
 - Latest inference cost is independent of displayed version: local text/colors/Accept/Undo leave it unchanged. Failed/unpriceable requests show Unavailable; local validation preserves cost. Demo/Clear shows zero. Includes reasoning, excludes taxes/discounts/hosting; no session billing total.
-- Selection/text/colors/resizing/review never invoke a model. Editing is API Personalize only. Accepted exports include intentional text/color rules/runtime, never selection/resize helpers. No persistent history/database.
+- Selection/text/colors/resizing/review never invoke a model. Selection/local edits are API Personalize only; whole model edits also work in Mobile. Exports include intentional text/color rules/runtime, never selection/resize helpers. No persistent history/database.
 - Self-contained interactive HTML/CSS/JavaScript with inline SVG/data images and in-memory state. No external frameworks, storage, image-generation model, real map service, geolocation, or live PP2 integration. Location controls simulate demo territory selection; live service actions stay explicitly unavailable.
 - No account retention or IAM policy changes without explicit user approval.
 - Root was not a Git working tree at initial inspection; do not assume Git metadata exists.
@@ -78,7 +78,7 @@
 ## User notes (preserve verbatim)
 
 ## Last verified
-- 2026-11-12: checked local_controls/local_edits/texts/colors, app, selection/component bridges, text/color runtimes, backend edit prompt, tests and READMEs. Full suite: 156 passed, one existing third-party warning. No AWS calls or credential/routing/retention changes for local text editing.
-- Rebuilt Docker services: healthy; container text-export smoke check passed.
-- Real browser + fake HTTP workflow passed plain/Unicode/literal-markup text edits, mixed text/colors, state/cost preservation, Accept/Undo and accepted-only standalone downloads. Dynamic label recreation preserved icons/handlers. Existing AI editing/failure/Clear also passed; 4 fake HTTP requests, zero AWS calls/JS errors. Helper verify_element_editing.py; screenshots (local-text.png) and summary: codex_helper/element_editing/.
+- 2026-11-12: checked app/API client, backend edit schema/endpoint/scope prompts, tests and READMEs. Full suite: 181 passed, one existing third-party warning. No AWS calls or credential/routing/retention changes for whole-mockup editing.
+- Both rebuilt Docker services healthy; deployed OpenAPI exposes selected/whole scope and health returns ok.
+- Real browser + fake HTTP workflow passed selected/whole editing, model choice, current accepted source, draft preservation on scope switches, Mobile, cost/Accept/Undo, accepted-only downloads and Clear. Existing local text/color/runtime checks also passed; 5 fake HTTP requests, zero AWS calls/JS errors. Helper verify_element_editing.py; screenshots (whole-proposal.png, whole-edit-mobile.png) and summary: codex_helper/element_editing/.
 - Prior live checks remain valid: selected Sonnet button edit preserved unrelated content/handlers; map edit added 3 EPoI, yielding 8 EPoI + 2 stations fully visible/clickable at 720×980 and 720×430. Artifacts: codex_helper/element_editing_live/ and map_addition_live/. Existing results need a new edit to apply revised map guidance.

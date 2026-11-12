@@ -29,7 +29,7 @@ regeneration; this change does not automatically implement missing event handler
 - `GET /health`: HTTP liveness; no AWS calls and no guarantee of model access.
 - `GET /api/models`: the four allowed model keys and names; no AWS calls.
 - `POST /api/mockups`: generate with the selected model.
-- `POST /api/mockups/edits`: propose a targeted edit using the selected model.
+- `POST /api/mockups/edits`: propose a selected-part or whole-mockup edit using the selected model.
 - `GET /docs`: interactive OpenAPI documentation.
 
 Request:
@@ -105,6 +105,9 @@ does not trigger an automatic model switch, region change, or paid retry.
 
 `POST /api/mockups/edits` accepts:
 
+For selected-part edits, `scope` defaults to `"selected"` and `selection` is required
+(existing clients can continue to omit `scope`):
+
 ```json
 {
   "source_html": "<!doctype html><html><body><button id=\"save\">Save</button></body></html>",
@@ -119,6 +122,22 @@ does not trigger an automatic model switch, region change, or paid retry.
 }
 ```
 
+For general edits, set `scope` to `"whole"` and omit `selection` (or use null):
+
+```json
+{
+  "scope": "whole",
+  "source_html": "<!doctype html><html><body><h1>Current app</h1></body></html>",
+  "instruction": "Use a dark theme throughout and add a Settings screen with working navigation.",
+  "model": "sonnet-5.5"
+}
+```
+
+Whole-mockup edits revise the supplied document across relevant screens/styles;
+they do not start a new generation. A selection with `scope: "whole"`, a missing
+selection with `scope: "selected"`, or an unknown scope receives HTTP 422 before
+inference. Source, instruction and model validation apply equally to both modes.
+
 The response schema, routing, usage/cost calculation, concurrency limits, token
 budget, safe errors, and no-retry rule are the same as generation. Source HTML
 must be a complete document within 2 MiB; instruction is trimmed and limited to
@@ -126,7 +145,7 @@ must be a complete document within 2 MiB; instruction is trimmed and limited to
 for the tag, 500 for text and 16,000 for the DOM snapshot. Extra fields and
 invalid values receive HTTP 422 without model invocation.
 
-The model receives the whole source and selected runtime context, with explicit
+The model receives the whole source and, for selected edits, runtime context, with explicit
 instructions to minimize changes, preserve unrelated IDs/handlers, and return
 the complete updated HTML. A dynamic element can be changed through its source
 template/data rather than by inserting the runtime snapshot. Item additions and

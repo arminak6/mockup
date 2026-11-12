@@ -23,6 +23,12 @@ def clear_selection() -> None:
     st.session_state.local_edit_error = None
 
 
+def change_edit_scope() -> None:
+    instruction = st.session_state.get("edit_instruction", "")
+    clear_selection()
+    st.session_state.edit_instruction = instruction
+
+
 def accept_changes() -> None:
     proposal = st.session_state.get("pending_result")
     if proposal is None:
@@ -55,6 +61,7 @@ def reset_result() -> None:
     st.session_state.request_cost_unavailable = False
     st.session_state.has_edit_requests = False
     st.session_state.editor_identity = None
+    st.session_state.edit_scope = "selected"
     reset_local_changes()
     clear_selection()
 
@@ -93,6 +100,7 @@ st.session_state.setdefault("pending_result", None)
 st.session_state.setdefault("undo_stack", [])
 st.session_state.setdefault("selection", None)
 st.session_state.setdefault("selecting", False)
+st.session_state.setdefault("edit_scope", "selected")
 st.session_state.setdefault("latest_request_cost", st.session_state.result.cost if st.session_state.result else None)
 st.session_state.setdefault("request_cost_unavailable", st.session_state.generation_failed)
 st.session_state.setdefault("has_edit_requests", False)
@@ -204,17 +212,22 @@ with preview_column:
             undo_column.button("Undo", key="undo_changes", disabled=proposal is None and not st.session_state.undo_stack,
                                on_click=undo_changes, width="stretch",
                                help="Discard the proposal, or restore the previous accepted version. Up to 10 accepted edits can be undone.")
+            st.radio("Edit scope", ["selected", "whole"], horizontal=True, key="edit_scope",
+                     format_func=lambda value: "Edit whole mockup" if value == "whole" else "Edit selected part",
+                     on_change=change_edit_scope, disabled=proposal is not None)
+        whole_edit = st.session_state.edit_scope == "whole"
         if can_edit and device == "Personalize":
-            st.toggle("Select and edit", key="selecting", disabled=model_proposal)
-            st.caption("Enable to select a part of the app. Its available text and color controls appear on the left. Use Select parent for a larger section; turn off to interact normally.")
+            st.toggle("Select and edit", key="selecting", disabled=model_proposal or whole_edit)
+            st.caption("Describe a general change below the preview; no element selection is needed." if whole_edit else
+                       "Enable to select a part of the app. Its available text and color controls appear on the left. Use Select parent for a larger section; turn off to interact normally.")
         preview_tab, source_tab = st.tabs(["Preview", "HTML source"])
         with preview_tab:
             if can_edit and device == "Personalize":
                 render_html = accepted.html if local_proposal else result.html
-                event = editable_preview(render_html, selecting=st.session_state.selecting and not model_proposal,
+                event = editable_preview(render_html, selecting=st.session_state.selecting and not model_proposal and not whole_edit,
                                          color_preview=st.session_state.color_changes if local_proposal else [],
                                          text_preview=st.session_state.text_changes if local_proposal else [])
-                if st.session_state.selecting and not model_proposal and isinstance(event, dict) and event.get("revision") == document_revision(render_html):
+                if st.session_state.selecting and not model_proposal and not whole_edit and isinstance(event, dict) and event.get("revision") == document_revision(render_html):
                     st.session_state.selection = valid_selection(event.get("selection"))
                     remember_local_selection(st.session_state.selection, event.get("colors"), event.get("textNodes"))
             else:
@@ -234,9 +247,11 @@ with preview_column:
         )
         st.caption("JavaScript-enabled preview: interactions use sample data. External network requests and access to the parent app are blocked. Downloads contain the accepted HTML, including accepted text and color changes.")
 
-        if can_edit and device == "Personalize" and not model_proposal:
-            selection = st.session_state.selection
-            if selection is not None:
+        if can_edit and (device == "Personalize" or whole_edit) and not model_proposal:
+            selection = None if whole_edit else st.session_state.selection
+            if whole_edit:
+                st.caption("Edit the whole mockup: describe a theme, layout, navigation or content change. The model will revise the current HTML and preserve unrelated content.")
+            elif selection is not None:
                 st.text(f"Selected <{selection['tag']}>: {selection['text'][:180]}")
                 with st.expander("Selected element"):
                     st.text(selection["selector"])
@@ -247,17 +262,19 @@ with preview_column:
             with st.form("edit_mockup"):
                 edit_model = st.selectbox("Edit model", list(MODEL_NAMES), key="edit_model",
                                           format_func=lambda key: MODEL_NAMES[key])
-                instruction = st.text_area("How should this part change?", key="edit_instruction", max_chars=4000,
-                                           placeholder="Make this button green and change its label to Continue.")
-                st.caption("Each proposal is a new model request using the current HTML. Fable uses global routing and up to 30-day retention. Shared styles or layout changes may affect nearby content.")
-                edit_submitted = st.form_submit_button("Propose changes", disabled=selection is None or local_proposal, type="primary")
+                instruction = st.text_area("Describe your changes", key="edit_instruction", max_chars=4000,
+                                           placeholder="Describe what you want to change in the current mockup.")
+                st.caption("Example: use a dark theme throughout and add a Settings screen with working navigation." if whole_edit else
+                           "Example: make this button green and change its label to Continue.")
+                st.caption("Each proposal is a new model request with its usual cost, using the current HTML. Fable uses global routing and up to 30-day retention. Review changes across the affected screens before accepting.")
+                edit_submitted = st.form_submit_button("Propose changes", disabled=(selection is None and not whole_edit) or local_proposal, type="primary")
             if edit_submitted and not instruction.strip():
                 st.error("Describe the change before requesting a proposal.")
             elif edit_submitted:
                 try:
                     st.session_state.has_edit_requests = True
                     with st.spinner("Preparing proposed changes…"):
-                        changed = edit_mockup(accepted.html, selection, instruction, edit_model)
+                        changed = edit_mockup(accepted.html, selection, instruction, edit_model, scope=st.session_state.edit_scope)
                     st.session_state.pending_result = changed
                     st.session_state.pending_kind = "model"
                     st.session_state.latest_request_cost = changed.cost
@@ -285,6 +302,6 @@ with preview_column:
     if st.session_state.has_edit_requests:
         st.caption("Cost is for the latest generation/edit request. Accept and Undo do not make another request or reverse AWS charges.")
 
-if st.session_state.result is not None and st.session_state.result_mode == "Backend API" and st.session_state.get("device") == "Personalize" and not model_proposal:
+if st.session_state.result is not None and st.session_state.result_mode == "Backend API" and st.session_state.get("device") == "Personalize" and st.session_state.edit_scope == "selected" and not model_proposal:
     with prompt_column:
         render_local_controls(accept_changes, undo_changes)

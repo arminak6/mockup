@@ -107,18 +107,26 @@ def valid_selection(value) -> dict | None:
     return {key: value[key] for key in limits}
 
 
-def edit_mockup(source_html: str, selection: dict, instruction: str, model: str) -> MockupResult:
+def edit_mockup(source_html: str, selection: dict | None, instruction: str, model: str, *, scope: str = "selected") -> MockupResult:
     instruction = instruction.strip()
     if not instruction or len(instruction) > 4000:
         raise ApiError("Describe the change in 1–4,000 characters.")
-    selection = valid_selection(selection)
-    if selection is None:
-        raise ApiError("Select an element in the current preview before requesting a change.")
+    if scope not in {"selected", "whole"}:
+        raise ApiError("Choose whether to edit a selected part or the whole mockup.")
+    if scope == "selected":
+        selection = valid_selection(selection)
+        if selection is None:
+            raise ApiError("Select an element in the current preview before requesting a change.")
+    elif selection is not None:
+        raise ApiError("Whole-mockup edits do not use an element selection.")
     if not isinstance(source_html, str) or not source_html.strip() or len(source_html.encode("utf-8")) > 2 * 1024 * 1024:
         raise ApiError("The current HTML is missing or too large to edit.")
-    return _request_mockup("/api/mockups/edits", {
-        "source_html": source_html, "selection": selection, "instruction": instruction, "model": model,
-    }, model)
+    body = {"source_html": source_html, "instruction": instruction, "model": model}
+    if scope == "whole":
+        body["scope"] = "whole"
+    else:
+        body["selection"] = selection
+    return _request_mockup("/api/mockups/edits", body, model)
 
 
 def _request_mockup(path: str, body: dict, model: str) -> MockupResult:

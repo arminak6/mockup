@@ -6,7 +6,7 @@ from decimal import Decimal
 from fastapi import Depends, FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from backend.config import ConfigurationError
 from backend.generator import GenerationError, MockupGenerator, get_generator, parse_document
@@ -38,9 +38,16 @@ class SelectedElement(BaseModel):
 class MockupEditRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     source_html: str = Field(min_length=1, max_length=2 * 1024 * 1024, strict=True)
-    selection: SelectedElement
+    scope: Literal["selected", "whole"] = "selected"
+    selection: SelectedElement | None = None
     instruction: str = Field(min_length=1, max_length=4000, strict=True)
     model: ModelKey = "sonnet-5.5"
+
+    @model_validator(mode="after")
+    def selection_matches_scope(self):
+        if (self.scope == "selected") != (self.selection is not None):
+            raise ValueError("Selected-part edits require a selection; whole-mockup edits must omit it.")
+        return self
 
     @field_validator("instruction", mode="before")
     @classmethod
@@ -95,7 +102,7 @@ async def configuration_error_handler(request, error):
 @app.exception_handler(RequestValidationError)
 async def validation_error_handler(request, error):
     if request.url.path == "/api/mockups/edits":
-        return JSONResponse(status_code=422, content={"error": {"code": "invalid_request", "message": "Provide complete HTML, a selected element, a supported model, and an instruction of 1–4,000 characters."}})
+        return JSONResponse(status_code=422, content={"error": {"code": "invalid_request", "message": "Provide complete HTML, a supported model and an instruction of 1–4,000 characters. Selected-part edits require a selection; whole-mockup edits must omit it."}})
     return JSONResponse(status_code=422, content={"error": {"code": "invalid_request", "message": "Provide a prompt of 1–8,000 characters and a supported model."}})
 
 
@@ -120,4 +127,6 @@ def mockup(body: MockupRequest, generator: Annotated[MockupGenerator, Depends(ge
 
 @app.post("/api/mockups/edits", response_model=MockupResponse)
 def edit_mockup(body: MockupEditRequest, generator: Annotated[MockupGenerator, Depends(get_generator)]):
+    if body.scope == "whole":
+        return generator.edit(body.source_html, None, body.instruction, body.model, scope="whole")
     return generator.edit(body.source_html, body.selection.model_dump(), body.instruction, body.model)

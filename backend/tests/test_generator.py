@@ -175,3 +175,27 @@ def test_truncated_edit_is_never_returned_or_retried(generator):
         service.edit(HTML, {"selector": "h1"}, "Change it", "haiku-5.5")
     assert error.value.code == "output_truncated"
     runtime.converse.assert_called_once()
+
+
+@pytest.mark.parametrize("model", ["sonnet-5.5", "opus-5.5", "haiku-5.5", "fable-5.2"])
+def test_whole_edit_sends_current_html_and_explicit_scope_in_one_model_call(generator, model):
+    service, runtime = generator
+    result = service.edit(HTML, None, "Use a dark theme throughout", model, scope="whole")
+    runtime.converse.assert_called_once()
+    request = runtime.converse.call_args.kwargs
+    assert json.loads(request["messages"][0]["content"][0]["text"]) == {
+        "source_html": HTML, "scope": "whole", "instruction": "Use a dark theme throughout",
+    }
+    system = request["system"][0]["text"]
+    assert "Scope: whole mockup" in system and "Scope: selected part" not in system
+    assert result["html"] == HTML
+    assert result["model"] == model and result["cost"] is not None
+
+
+@pytest.mark.parametrize("scope,selection", [("selected", None), ("whole", {}), ("unknown", None)])
+def test_invalid_generator_edit_scope_never_invokes_aws(generator, scope, selection):
+    service, runtime = generator
+    with pytest.raises(GenerationError) as error:
+        service.edit(HTML, selection, "Change the theme", "sonnet-5.5", scope=scope)
+    assert error.value.code == "invalid_request"
+    runtime.converse.assert_not_called()

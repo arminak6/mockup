@@ -107,3 +107,28 @@ def test_invalid_edit_never_invokes_models(api, changes):
     assert result.json()["error"]["code"] == "invalid_request"
     generator.edit.assert_not_called()
     generator.generate.assert_not_called()
+
+
+@pytest.mark.parametrize("model", list(MODELS))
+def test_whole_edit_contract_needs_no_selection_and_uses_current_html(api, model):
+    client, generator = api
+    generator.edit.return_value = generator.generate.side_effect("Unused", model)
+    result = client.post("/api/mockups/edits", json={
+        "scope": "whole", "source_html": SOURCE, "instruction": "  Use a dark theme throughout  ", "model": model,
+    })
+    assert result.status_code == 200
+    assert result.json()["model"] == model
+    generator.edit.assert_called_once_with(SOURCE, None, "Use a dark theme throughout", model, scope="whole")
+    generator.generate.assert_not_called()
+
+
+@pytest.mark.parametrize("scope,selection", [("selected", None), ("whole", SELECTION), ("unknown", None), (None, None)])
+def test_edit_scope_and_selection_must_agree_before_inference(api, scope, selection):
+    client, generator = api
+    response = client.post("/api/mockups/edits", json={
+        "source_html": SOURCE, "instruction": "Change the theme", "scope": scope, "selection": selection,
+    })
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "invalid_request"
+    generator.edit.assert_not_called()
+    generator.generate.assert_not_called()
