@@ -36,6 +36,7 @@ def accept_changes() -> None:
     st.session_state.undo_stack = (st.session_state.undo_stack + [st.session_state.result])[-10:]
     st.session_state.result = proposal
     st.session_state.pending_result = None
+    st.session_state.pending_suggestion = None
     reset_local_changes()
     clear_selection()
 
@@ -47,6 +48,7 @@ def undo_changes() -> None:
         history = list(st.session_state.undo_stack)
         st.session_state.result = history.pop()
         st.session_state.undo_stack = history
+    st.session_state.pending_suggestion = None
     reset_local_changes()
     clear_selection()
 
@@ -56,6 +58,7 @@ def reset_result() -> None:
     st.session_state.result_mode = None
     st.session_state.generation_failed = False
     st.session_state.pending_result = None
+    st.session_state.pending_suggestion = None
     st.session_state.undo_stack = []
     st.session_state.latest_request_cost = None
     st.session_state.request_cost_unavailable = False
@@ -71,6 +74,24 @@ def clear_workspace() -> None:
     st.session_state.prompt = ""
     st.session_state.selected_model = "sonnet-5.5"
     st.session_state.device = "Personalize"
+
+
+def propose_edit(source_html, selection, instruction, model, *, scope, suggestion_label=None) -> None:
+    try:
+        st.session_state.has_edit_requests = True
+        with st.spinner("Preparing proposed changes…"):
+            changed = edit_mockup(source_html, selection, instruction, model, scope=scope)
+        st.session_state.pending_result = changed
+        st.session_state.pending_kind = "model"
+        st.session_state.pending_suggestion = suggestion_label
+        st.session_state.latest_request_cost = changed.cost
+        st.session_state.request_cost_unavailable = changed.cost is None
+        st.session_state.reset_selection_next = True
+        st.rerun()
+    except ApiError as exc:
+        st.session_state.request_cost_unavailable = True
+        st.session_state.latest_request_cost = None
+        st.error(str(exc))
 
 
 st.set_page_config(page_title="Mockup Studio", page_icon="✳", layout="wide")
@@ -97,6 +118,7 @@ st.session_state.setdefault("result_mode", None)
 st.session_state.setdefault("prompt", "")
 st.session_state.setdefault("generation_failed", False)
 st.session_state.setdefault("pending_result", None)
+st.session_state.setdefault("pending_suggestion", None)
 st.session_state.setdefault("undo_stack", [])
 st.session_state.setdefault("selection", None)
 st.session_state.setdefault("selecting", False)
@@ -199,6 +221,7 @@ with preview_column:
         device = st.radio("Preview size", ["Personalize", "Mobile"], horizontal=True, key="device", on_change=clear_selection)
         can_edit = st.session_state.result_mode == "Backend API"
         if can_edit:
+            st.session_state.setdefault("edit_model", accepted.model if accepted.model in MODEL_NAMES else "sonnet-5.5")
             # Keep the component's layout position stable when a local proposal
             # appears, so Streamlit preserves its running iframe and app state.
             with st.container():
@@ -206,6 +229,8 @@ with preview_column:
                     st.info("Local edit preview: no model request or additional inference cost. Accept changes or Undo. Downloads keep the accepted version until you accept.")
                 elif proposal is not None:
                     st.info("Proposed changes: review the preview, then Accept changes or Undo. Downloads keep the accepted version until you accept.")
+                    if st.session_state.pending_suggestion:
+                        st.text(f"Suggested change: {st.session_state.pending_suggestion}")
             accept_column, undo_column = st.columns(2)
             accept_column.button("Accept changes", key="accept_changes", disabled=proposal is None,
                                  on_click=accept_changes, width="stretch")
@@ -215,6 +240,10 @@ with preview_column:
             st.radio("Edit scope", ["selected", "whole"], horizontal=True, key="edit_scope",
                      format_func=lambda value: "Edit whole mockup" if value == "whole" else "Edit selected part",
                      on_change=change_edit_scope, disabled=proposal is not None)
+            # Suggestions share this selector. Keep it outside the buffered
+            # instruction form so a suggestion click uses the visible choice.
+            edit_model = st.selectbox("Edit model", list(MODEL_NAMES), key="edit_model",
+                                      format_func=lambda key: MODEL_NAMES[key], disabled=proposal is not None)
         whole_edit = st.session_state.edit_scope == "whole"
         if can_edit and device == "Personalize":
             st.toggle("Select and edit", key="selecting", disabled=model_proposal or whole_edit)
@@ -260,8 +289,6 @@ with preview_column:
             if local_proposal:
                 st.caption("Accept or undo the local preview before asking a model for another change.")
             with st.form("edit_mockup"):
-                edit_model = st.selectbox("Edit model", list(MODEL_NAMES), key="edit_model",
-                                          format_func=lambda key: MODEL_NAMES[key])
                 instruction = st.text_area("Describe your changes", key="edit_instruction", max_chars=4000,
                                            placeholder="Describe what you want to change in the current mockup.")
                 st.caption("Example: use a dark theme throughout and add a Settings screen with working navigation." if whole_edit else
@@ -271,20 +298,19 @@ with preview_column:
             if edit_submitted and not instruction.strip():
                 st.error("Describe the change before requesting a proposal.")
             elif edit_submitted:
-                try:
-                    st.session_state.has_edit_requests = True
-                    with st.spinner("Preparing proposed changes…"):
-                        changed = edit_mockup(accepted.html, selection, instruction, edit_model, scope=st.session_state.edit_scope)
-                    st.session_state.pending_result = changed
-                    st.session_state.pending_kind = "model"
-                    st.session_state.latest_request_cost = changed.cost
-                    st.session_state.request_cost_unavailable = changed.cost is None
-                    st.session_state.reset_selection_next = True
-                    st.rerun()
-                except ApiError as exc:
-                    st.session_state.request_cost_unavailable = True
-                    st.session_state.latest_request_cost = None
-                    st.error(str(exc))
+                propose_edit(accepted.html, selection, instruction, edit_model, scope=st.session_state.edit_scope)
+
+        if can_edit and result.suggestions:
+            st.subheader("Suggested improvements")
+            suggestion_model = st.session_state.get("edit_model", accepted.model)
+            st.caption(f"Optional ideas from this AI result. Each click proposes an edit using {MODEL_NAMES[suggestion_model]} and has the usual model cost.")
+            if proposal is not None:
+                st.caption("Accept or undo the current proposal before applying another suggestion.")
+            for index, suggestion in enumerate(result.suggestions):
+                if st.button(suggestion.label, key=f"suggestion_{index}", help=suggestion.instruction,
+                             disabled=proposal is not None, width="stretch"):
+                    propose_edit(accepted.html, None, suggestion.instruction, suggestion_model,
+                                 scope="whole", suggestion_label=suggestion.label)
 
     if st.session_state.latest_request_cost is not None and not st.session_state.request_cost_unavailable:
         cost = st.session_state.latest_request_cost

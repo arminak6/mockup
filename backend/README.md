@@ -17,7 +17,8 @@ The frontend runs generated code in an opaque-origin nested sandbox with
 `allow-scripts allow-forms`, without `allow-same-origin`. Trusted CSP policies
 block network requests and external frame navigation. A fixed `about:srcdoc`
 base keeps fragment links local while preserving their attributes for scripts.
-The API returns the generated HTML unchanged. The frontend can also apply local
+The API removes optional suggestion metadata and returns the prototype HTML.
+The frontend can also apply local
 text/color edits without calling this API or AWS; accepted downloads include those
 scoped settings and their small persistence script. Model-edit instructions
 preserve saved text/colors and require updating matching rules when changing them.
@@ -58,6 +59,9 @@ Successful response:
   "routing": "geographic",
   "elapsed_seconds": 15.2,
   "usage": {"input_tokens": 700, "output_tokens": 4000},
+  "suggestions": [
+    {"label": "Improve text contrast", "instruction": "Improve small text contrast throughout the current prototype while preserving its layout."}
+  ],
   "cost": {
     "currency": "USD",
     "is_estimate": true,
@@ -78,6 +82,21 @@ Reasoning blocks are excluded from the HTML response, but reasoning tokens are
 already included in AWS output-token usage and therefore in the estimate.
 Truncated, refused,
 or incomplete output is an error rather than a successful preview.
+
+Both generation and edit responses include `suggestions`, an array of 0–2 objects
+with `label` (1–80 characters) and `instruction` (1–1,000 characters). The prompt
+asks for useful, non-repeated UI improvements in the prototype's language, with
+none allowed. The same Converse response contains the HTML and an inert
+`<script type="application/json" data-mockup-suggestions>[...]</script>` block.
+`backend/suggestions.py` extracts/validates/deduplicates the metadata and removes
+it from the HTML. Missing or malformed suggestions become an empty array; no
+extra inference, retry or hardcoded fallback suggestions are used. The normal
+AWS usage/cost includes all response tokens, including this metadata.
+
+The frontend applies a clicked suggestion through the existing whole-mockup
+edit contract, using the visible Edit model and current accepted HTML. It is a
+normal paid model request. Accept/Undo and version-associated fresh suggestions
+are managed by the frontend; there is no automatic update or server-side history.
 
 `backend/pricing.py` maintains the rate snapshot and applies the inference
 profile's routing multiplier (global 1.0, geographic 1.1). Base input/output

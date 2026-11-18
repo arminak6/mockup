@@ -1,0 +1,804 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+
+  <!-- Single source of truth for the application name.
+       app.js copies this value into every element marked with data-app-name
+       and into the <title>. The fallback text in the HTML stays readable
+       even if JavaScript is disabled. -->
+  <meta name="application-name" content="Application Name">
+  <title>Dashboard · Application Name</title>
+
+  <!-- Optional web font. Remove these three lines to use the system font
+       stack defined in css/styles.css (--sg-font-family). -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;display=swap">
+
+  <!-- Bootstrap 5.3.3 + Bootstrap Icons 1.11.3 (CDN, pinned with SRI hashes) -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
+        integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css"
+        integrity="sha384-XGjxtQfXaH2tnPFa9x+ruJTuLE3Aa6LhHSWRr1XeTyhezb4abCG4ccI5AkVDxqC+" crossorigin="anonymous">
+
+  <!-- Template design system (must come after Bootstrap) -->
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+
+  <div class="app-shell">
+
+    <!-- ======================================================================
+         SIDEBAR
+         Add / remove / reorder <li> items freely. Three item types:
+           1. Link            <a class="sidebar-link">
+           2. Group           <button class="sidebar-link" data-bs-toggle="collapse"> + <ul class="sidebar-submenu collapse">
+           3. Section label   <li class="sidebar-section-label">
+         The active item is marked with class "active" + aria-current="page".
+         app.js also marks it automatically from the current file name.
+         ====================================================================== -->
+    <aside class="app-sidebar" id="appSidebar" aria-label="Application sidebar">
+      <div class="sidebar-header">
+        <button class="sidebar-toggle" type="button" data-sidebar-toggle
+                aria-controls="appSidebar" aria-expanded="true" aria-label="Collapse sidebar">
+          <i class="bi bi-x-lg icon-expanded" aria-hidden="true"></i>
+          <i class="bi bi-list icon-collapsed" aria-hidden="true"></i>
+        </button>
+        <a class="sidebar-brand" href="index.html" data-app-name>Application Name</a>
+      </div>
+
+      <nav class="sidebar-nav" aria-label="Main navigation">
+        <ul>
+          <li>
+            <a class="sidebar-link active" href="index.html" aria-current="page">
+              <i class="bi bi-house-door sidebar-link__icon" aria-hidden="true"></i>
+              <span class="sidebar-link__label">Dashboard</span>
+            </a>
+          </li>
+          <li>
+            <a class="sidebar-link" href="#">
+              <i class="bi bi-grid sidebar-link__icon" aria-hidden="true"></i>
+              <span class="sidebar-link__label">Overview</span>
+            </a>
+          </li>
+          <li>
+            <a class="sidebar-link" href="#">
+              <i class="bi bi-graph-up-arrow sidebar-link__icon" aria-hidden="true"></i>
+              <span class="sidebar-link__label">Analytics</span>
+            </a>
+          </li>
+
+          <!-- Group with sub-menu -->
+          <li>
+            <button class="sidebar-link" type="button" data-bs-toggle="collapse"
+                    data-bs-target="#nav-reports" aria-expanded="false" aria-controls="nav-reports">
+              <i class="bi bi-file-earmark-bar-graph sidebar-link__icon" aria-hidden="true"></i>
+              <span class="sidebar-link__label">Reports</span>
+              <i class="bi bi-chevron-down sidebar-link__chevron" aria-hidden="true"></i>
+            </button>
+            <ul class="sidebar-submenu collapse" id="nav-reports">
+              <li><a class="sidebar-sublink" href="#">Monthly report</a></li>
+              <li><a class="sidebar-sublink" href="#">Quarterly report</a></li>
+              <li><a class="sidebar-sublink" href="#">Custom exports with a deliberately long label</a></li>
+            </ul>
+          </li>
+
+          <!-- Long labels wrap instead of breaking the layout -->
+          <li>
+            <a class="sidebar-link" href="#">
+              <i class="bi bi-card-checklist sidebar-link__icon" aria-hidden="true"></i>
+              <span class="sidebar-link__label">A very long navigation label that wraps gracefully</span>
+            </a>
+          </li>
+
+          <li class="sidebar-section-label" role="presentation">Administration</li>
+          <li>
+            <a class="sidebar-link" href="#">
+              <i class="bi bi-gear sidebar-link__icon" aria-hidden="true"></i>
+              <span class="sidebar-link__label">Settings</span>
+            </a>
+          </li>
+          <li>
+            <a class="sidebar-link" href="#">
+              <i class="bi bi-question-circle sidebar-link__icon" aria-hidden="true"></i>
+              <span class="sidebar-link__label">Help</span>
+            </a>
+          </li>
+        </ul>
+      </nav>
+
+      <!-- Optional footer: remove if not needed -->
+      <div class="sidebar-footer">
+        <span class="sidebar-footer__avatar" aria-hidden="true">UN</span>
+        <span class="sidebar-footer__text">
+          <span class="sidebar-footer__name">User Name</span>
+          <span class="sidebar-footer__role">Role / Team</span>
+        </span>
+      </div>
+    </aside>
+
+    <div class="sidebar-backdrop" data-sidebar-backdrop></div>
+
+    <!-- ======================================================================
+         MAIN AREA
+         ====================================================================== -->
+    <div class="app-main">
+
+      <!-- Top bar: visible below the lg breakpoint only -->
+      <header class="app-topbar d-lg-none">
+        <button class="app-topbar__toggle" type="button" data-sidebar-toggle
+                aria-controls="appSidebar" aria-expanded="false" aria-label="Open navigation">
+          <i class="bi bi-list" aria-hidden="true"></i>
+        </button>
+        <span class="app-topbar__title" data-app-name>Application Name</span>
+      </header>
+
+      <main class="app-content" id="main" tabindex="-1">
+        <div class="app-content__inner">
+
+          <!-- ---------------------------------------------------------------
+               PAGE HEADER  (title, subtitle, breadcrumb, actions)
+               --------------------------------------------------------------- -->
+          <header class="page-header">
+            <div class="page-header__content">
+              <nav aria-label="Breadcrumb">
+                <ol class="breadcrumb">
+                  <li class="breadcrumb-item"><a href="index.html">Home</a></li>
+                  <li class="breadcrumb-item active" aria-current="page">Dashboard</li>
+                </ol>
+              </nav>
+              <span class="page-header__eyebrow"><i class="bi bi-bar-chart" aria-hidden="true"></i> Section label</span>
+              <h1 class="page-header__title">Page Title</h1>
+              <p class="page-header__subtitle">Short description of what this page shows. Replace this text with context relevant to your application.</p>
+            </div>
+            <div class="page-header__actions">
+              <button type="button" class="btn btn-outline-light"><i class="bi bi-download me-2" aria-hidden="true"></i>Export</button>
+              <button type="button" class="btn btn-light"><i class="bi bi-plus-lg me-2" aria-hidden="true"></i>New item</button>
+            </div>
+          </header>
+
+          <!-- ---------------------------------------------------------------
+               FILTER PANEL  (date range + action)
+               --------------------------------------------------------------- -->
+          <section class="card filter-panel" aria-labelledby="filters-title">
+            <div class="card-body">
+              <h2 class="panel-title mb-3" id="filters-title"><i class="bi bi-calendar3" aria-hidden="true"></i>Period filters</h2>
+              <form class="row g-3 align-items-end" data-demo>
+                <div class="col-12 col-sm-6 col-lg-3">
+                  <label class="form-label" for="dateFrom">Start date</label>
+                  <input class="form-control" type="date" id="dateFrom" value="2026-01-01">
+                </div>
+                <div class="col-12 col-sm-6 col-lg-3">
+                  <label class="form-label" for="dateTo">End date</label>
+                  <input class="form-control" type="date" id="dateTo" value="2026-11-17">
+                </div>
+                <div class="col-12 col-lg-3">
+                  <label class="form-label" for="filterCategory">Category</label>
+                  <select class="form-select" id="filterCategory">
+                    <option selected>All categories</option>
+                    <option>Category A</option>
+                    <option>Category B</option>
+                  </select>
+                </div>
+                <div class="col-12 col-lg-3">
+                  <button type="submit" class="btn btn-dark w-100"><i class="bi bi-arrow-repeat me-2" aria-hidden="true"></i>Refresh</button>
+                </div>
+              </form>
+            </div>
+          </section>
+
+          <!-- ---------------------------------------------------------------
+               KPI CARDS
+               --------------------------------------------------------------- -->
+          <section aria-label="Key figures">
+            <div class="row g-3">
+              <div class="col-12 col-sm-6 col-xl-3">
+                <article class="card kpi-card tone-neutral">
+                  <div class="card-body">
+                    <div class="kpi-card__main">
+                      <p class="kpi-card__label">Total Records</p>
+                      <p class="kpi-card__value">28,710</p>
+                    </div>
+                    <span class="kpi-card__icon"><i class="bi bi-database" aria-hidden="true"></i></span>
+                  </div>
+                </article>
+              </div>
+              <div class="col-12 col-sm-6 col-xl-3">
+                <article class="card kpi-card tone-info">
+                  <div class="card-body">
+                    <div class="kpi-card__main">
+                      <p class="kpi-card__label">Active Items</p>
+                      <p class="kpi-card__value">17,343</p>
+                      <p class="kpi-card__meta">60.4% of total records</p>
+                    </div>
+                    <span class="kpi-card__icon"><i class="bi bi-clipboard-check" aria-hidden="true"></i></span>
+                  </div>
+                </article>
+              </div>
+              <div class="col-12 col-sm-6 col-xl-3">
+                <article class="card kpi-card tone-success">
+                  <div class="card-body">
+                    <div class="kpi-card__main">
+                      <p class="kpi-card__label">Completed</p>
+                      <p class="kpi-card__value">14,537</p>
+                      <p class="kpi-card__meta">83.8% of active items</p>
+                    </div>
+                    <span class="kpi-card__icon"><i class="bi bi-check-circle" aria-hidden="true"></i></span>
+                  </div>
+                </article>
+              </div>
+              <div class="col-12 col-sm-6 col-xl-3">
+                <article class="card kpi-card tone-danger">
+                  <div class="card-body">
+                    <div class="kpi-card__main">
+                      <p class="kpi-card__label">Needs Attention</p>
+                      <p class="kpi-card__value">2,806</p>
+                      <p class="kpi-card__meta">16.2% of active items</p>
+                    </div>
+                    <span class="kpi-card__icon"><i class="bi bi-x-circle" aria-hidden="true"></i></span>
+                  </div>
+                </article>
+              </div>
+            </div>
+          </section>
+
+          <!-- ---------------------------------------------------------------
+               GROUPED DETAIL PANEL  (heading + card with nested KPIs and donut)
+               Repeat the <section class="card"> block for every group.
+               --------------------------------------------------------------- -->
+          <section class="stack-sm" aria-labelledby="detail-title">
+            <h2 class="section-title" id="detail-title">Detail by group</h2>
+
+            <div class="card">
+              <div class="card-header">
+                <h3 class="panel-title"><i class="bi bi-building" aria-hidden="true"></i>GROUP A · ITEM 001</h3>
+              </div>
+              <div class="card-body">
+                <div class="row g-4 align-items-center">
+                  <div class="col-12 col-lg-8">
+                    <div class="row g-3">
+                      <div class="col-12 col-sm-6">
+                        <article class="card kpi-card kpi-card--soft tone-neutral">
+                          <div class="card-body">
+                            <div class="kpi-card__main">
+                              <p class="kpi-card__label">Total Records</p>
+                              <p class="kpi-card__value">6,255</p>
+                            </div>
+                            <span class="kpi-card__icon"><i class="bi bi-database" aria-hidden="true"></i></span>
+                          </div>
+                        </article>
+                      </div>
+                      <div class="col-12 col-sm-6">
+                        <article class="card kpi-card kpi-card--soft tone-info">
+                          <div class="card-body">
+                            <div class="kpi-card__main">
+                              <p class="kpi-card__label">Active Items</p>
+                              <p class="kpi-card__value">662</p>
+                              <p class="kpi-card__meta">10.6% of total records</p>
+                            </div>
+                            <span class="kpi-card__icon"><i class="bi bi-clipboard-check" aria-hidden="true"></i></span>
+                          </div>
+                        </article>
+                      </div>
+                      <div class="col-12 col-sm-6">
+                        <article class="card kpi-card kpi-card--soft tone-success">
+                          <div class="card-body">
+                            <div class="kpi-card__main">
+                              <p class="kpi-card__label">Completed</p>
+                              <p class="kpi-card__value">540</p>
+                              <p class="kpi-card__meta">81.6% of active items</p>
+                            </div>
+                            <span class="kpi-card__icon"><i class="bi bi-check-circle" aria-hidden="true"></i></span>
+                          </div>
+                        </article>
+                      </div>
+                      <div class="col-12 col-sm-6">
+                        <article class="card kpi-card kpi-card--soft tone-danger">
+                          <div class="card-body">
+                            <div class="kpi-card__main">
+                              <p class="kpi-card__label">Needs Attention</p>
+                              <p class="kpi-card__value">122</p>
+                              <p class="kpi-card__meta">18.4% of active items</p>
+                            </div>
+                            <span class="kpi-card__icon"><i class="bi bi-x-circle" aria-hidden="true"></i></span>
+                          </div>
+                        </article>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="col-12 col-lg-4 d-flex flex-column align-items-center">
+                    <div class="donut" style="--donut-value: 81.6" role="img" aria-label="540 completed and 122 needing attention, out of 662 active items">
+                      <div class="donut__center">
+                        <span class="donut__label">Active</span>
+                        <span class="donut__value">662</span>
+                      </div>
+                    </div>
+                    <ul class="chart-legend">
+                      <li class="legend-success">Completed <strong>540</strong></li>
+                      <li class="legend-danger">Attention <strong>122</strong></li>
+                    </ul>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- ---------------------------------------------------------------
+               TWO-COLUMN ROW: bar chart + progress list
+               --------------------------------------------------------------- -->
+          <section aria-label="Activity">
+            <div class="row g-4">
+              <div class="col-12 col-xl-7">
+                <div class="card h-100">
+                  <div class="card-header panel-header">
+                    <h2 class="panel-title"><i class="bi bi-bar-chart-line" aria-hidden="true"></i>Weekly activity</h2>
+                    <span class="badge badge-soft-neutral">Last 7 days</span>
+                  </div>
+                  <div class="card-body">
+                    <div class="bar-chart" role="img" aria-label="Bar chart of activity per weekday: Monday 45, Tuesday 70, Wednesday 58, Thursday 88, Friday 100, Saturday 32, Sunday 18">
+                      <div class="bar-chart__item" style="--value: 45"><span class="bar-chart__value">45</span><div class="bar-chart__track"><span class="bar-chart__bar"></span></div><span class="bar-chart__label">Mon</span></div>
+                      <div class="bar-chart__item" style="--value: 70"><span class="bar-chart__value">70</span><div class="bar-chart__track"><span class="bar-chart__bar"></span></div><span class="bar-chart__label">Tue</span></div>
+                      <div class="bar-chart__item" style="--value: 58"><span class="bar-chart__value">58</span><div class="bar-chart__track"><span class="bar-chart__bar"></span></div><span class="bar-chart__label">Wed</span></div>
+                      <div class="bar-chart__item" style="--value: 88"><span class="bar-chart__value">88</span><div class="bar-chart__track"><span class="bar-chart__bar"></span></div><span class="bar-chart__label">Thu</span></div>
+                      <div class="bar-chart__item" style="--value: 100"><span class="bar-chart__value">100</span><div class="bar-chart__track"><span class="bar-chart__bar"></span></div><span class="bar-chart__label">Fri</span></div>
+                      <div class="bar-chart__item bar-chart__item--muted" style="--value: 32"><span class="bar-chart__value">32</span><div class="bar-chart__track"><span class="bar-chart__bar"></span></div><span class="bar-chart__label">Sat</span></div>
+                      <div class="bar-chart__item bar-chart__item--muted" style="--value: 18"><span class="bar-chart__value">18</span><div class="bar-chart__track"><span class="bar-chart__bar"></span></div><span class="bar-chart__label">Sun</span></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="col-12 col-xl-5">
+                <div class="card h-100">
+                  <div class="card-header panel-header">
+                    <h2 class="panel-title"><i class="bi bi-list-task" aria-hidden="true"></i>Progress by team</h2>
+                  </div>
+                  <div class="card-body">
+                    <div class="stack-sm">
+                      <div>
+                        <div class="d-flex justify-content-between mb-2 fs-xs"><span class="fw-semibold text-ink">Team Alpha</span><span class="text-body-secondary">82%</span></div>
+                        <div class="progress" role="progressbar" aria-label="Team Alpha progress" aria-valuenow="82" aria-valuemin="0" aria-valuemax="100"><div class="progress-bar" style="width: 82%"></div></div>
+                      </div>
+                      <div>
+                        <div class="d-flex justify-content-between mb-2 fs-xs"><span class="fw-semibold text-ink">Team Beta</span><span class="text-body-secondary">64%</span></div>
+                        <div class="progress" role="progressbar" aria-label="Team Beta progress" aria-valuenow="64" aria-valuemin="0" aria-valuemax="100"><div class="progress-bar" style="width: 64%"></div></div>
+                      </div>
+                      <div>
+                        <div class="d-flex justify-content-between mb-2 fs-xs"><span class="fw-semibold text-ink">Team Gamma</span><span class="text-body-secondary">37%</span></div>
+                        <div class="progress" role="progressbar" aria-label="Team Gamma progress" aria-valuenow="37" aria-valuemin="0" aria-valuemax="100"><div class="progress-bar" style="width: 37%"></div></div>
+                      </div>
+                      <ul class="meta-list mt-2">
+                        <li><span class="meta-list__label">Open tasks</span><span class="meta-list__value">128</span></li>
+                        <li><span class="meta-list__label">Average cycle time</span><span class="meta-list__value">3.4 days</span></li>
+                        <li><span class="meta-list__label">Status</span><span class="badge badge-soft-success badge-dot">On track</span></li>
+                      </ul>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- ---------------------------------------------------------------
+               DATA TABLE
+               --------------------------------------------------------------- -->
+          <section class="card" aria-labelledby="table-title">
+            <div class="card-header panel-header">
+              <h2 class="panel-title" id="table-title"><i class="bi bi-table" aria-hidden="true"></i>Recent items</h2>
+              <div class="d-flex flex-wrap gap-2">
+                <div class="input-group input-group-sm" style="min-width: 12rem;">
+                  <span class="input-group-text"><i class="bi bi-search" aria-hidden="true"></i></span>
+                  <input type="search" class="form-control" placeholder="Search…" aria-label="Search items">
+                </div>
+                <div class="dropdown">
+                  <button class="btn btn-outline-secondary btn-sm dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">
+                    <i class="bi bi-funnel me-1" aria-hidden="true"></i>Filter
+                  </button>
+                  <ul class="dropdown-menu dropdown-menu-end">
+                    <li><a class="dropdown-item active" href="#">All statuses</a></li>
+                    <li><a class="dropdown-item" href="#">Completed</a></li>
+                    <li><a class="dropdown-item" href="#">In progress</a></li>
+                    <li><hr class="dropdown-divider"></li>
+                    <li><a class="dropdown-item" href="#">Needs attention</a></li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+
+            <div class="table-responsive">
+              <table class="table table-sg table-hover">
+                <caption class="visually-hidden">Recent items with owner, category, status, last update and value</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Item</th>
+                    <th scope="col">Owner</th>
+                    <th scope="col">Category</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Updated</th>
+                    <th scope="col" class="col-numeric">Value</th>
+                    <th scope="col" class="col-actions"><span class="visually-hidden">Actions</span></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <th scope="row" class="fw-semibold text-ink">Item 0001</th>
+                    <td><span class="d-inline-flex align-items-center gap-2"><span class="avatar" aria-hidden="true">AB</span>Alex B.</span></td>
+                    <td>Category A</td>
+                    <td><span class="badge badge-soft-success badge-dot">Completed</span></td>
+                    <td>17 Nov 2026</td>
+                    <td class="col-numeric">1,240</td>
+                    <td class="col-actions">
+                      <div class="dropdown">
+                        <button class="btn btn-ghost btn-icon btn-sm" type="button" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' aria-expanded="false" aria-label="Row actions for Item 0001"><i class="bi bi-three-dots-vertical" aria-hidden="true"></i></button>
+                        <ul class="dropdown-menu dropdown-menu-end">
+                          <li><a class="dropdown-item" href="#"><i class="bi bi-eye me-2" aria-hidden="true"></i>View</a></li>
+                          <li><a class="dropdown-item" href="#"><i class="bi bi-pencil me-2" aria-hidden="true"></i>Edit</a></li>
+                          <li><hr class="dropdown-divider"></li>
+                          <li><a class="dropdown-item text-danger" href="#"><i class="bi bi-trash me-2" aria-hidden="true"></i>Delete</a></li>
+                        </ul>
+                      </div>
+                    </td>
+                  </tr>
+                  <tr>
+                    <th scope="row" class="fw-semibold text-ink">Item 0002</th>
+                    <td><span class="d-inline-flex align-items-center gap-2"><span class="avatar" aria-hidden="true">CD</span>Casey D.</span></td>
+                    <td>Category B</td>
+                    <td><span class="badge badge-soft-info badge-dot">In progress</span></td>
+                    <td>16 Nov 2026</td>
+                    <td class="col-numeric">865</td>
+                    <td class="col-actions">
+                      <div class="dropdown">
+                        <button class="btn btn-ghost btn-icon btn-sm" type="button" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' aria-expanded="false" aria-label="Row actions for Item 0002"><i class="bi bi-three-dots-vertical" aria-hidden="true"></i></button>
+                        <ul class="dropdown-menu dropdown-menu-end">
+                          <li><a class="dropdown-item" href="#"><i class="bi bi-eye me-2" aria-hidden="true"></i>View</a></li>
+                          <li><a class="dropdown-item" href="#"><i class="bi bi-pencil me-2" aria-hidden="true"></i>Edit</a></li>
+                          <li><hr class="dropdown-divider"></li>
+                          <li><a class="dropdown-item text-danger" href="#"><i class="bi bi-trash me-2" aria-hidden="true"></i>Delete</a></li>
+                        </ul>
+                      </div>
+                    </td>
+                  </tr>
+                  <tr>
+                    <th scope="row" class="fw-semibold text-ink">Item 0003</th>
+                    <td><span class="d-inline-flex align-items-center gap-2"><span class="avatar" aria-hidden="true">EF</span>Eli F.</span></td>
+                    <td>Category A</td>
+                    <td><span class="badge badge-soft-danger badge-dot">Needs attention</span></td>
+                    <td>15 Nov 2026</td>
+                    <td class="col-numeric">312</td>
+                    <td class="col-actions">
+                      <div class="dropdown">
+                        <button class="btn btn-ghost btn-icon btn-sm" type="button" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' aria-expanded="false" aria-label="Row actions for Item 0003"><i class="bi bi-three-dots-vertical" aria-hidden="true"></i></button>
+                        <ul class="dropdown-menu dropdown-menu-end">
+                          <li><a class="dropdown-item" href="#"><i class="bi bi-eye me-2" aria-hidden="true"></i>View</a></li>
+                          <li><a class="dropdown-item" href="#"><i class="bi bi-pencil me-2" aria-hidden="true"></i>Edit</a></li>
+                          <li><hr class="dropdown-divider"></li>
+                          <li><a class="dropdown-item text-danger" href="#"><i class="bi bi-trash me-2" aria-hidden="true"></i>Delete</a></li>
+                        </ul>
+                      </div>
+                    </td>
+                  </tr>
+                  <tr>
+                    <th scope="row" class="fw-semibold text-ink">Item 0004 with a long name that is allowed to wrap</th>
+                    <td><span class="d-inline-flex align-items-center gap-2"><span class="avatar" aria-hidden="true">GH</span>Gray H.</span></td>
+                    <td>Category C</td>
+                    <td><span class="badge badge-soft-warning badge-dot">On hold</span></td>
+                    <td>14 Nov 2026</td>
+                    <td class="col-numeric">2,015</td>
+                    <td class="col-actions">
+                      <div class="dropdown">
+                        <button class="btn btn-ghost btn-icon btn-sm" type="button" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' aria-expanded="false" aria-label="Row actions for Item 0004"><i class="bi bi-three-dots-vertical" aria-hidden="true"></i></button>
+                        <ul class="dropdown-menu dropdown-menu-end">
+                          <li><a class="dropdown-item" href="#"><i class="bi bi-eye me-2" aria-hidden="true"></i>View</a></li>
+                          <li><a class="dropdown-item" href="#"><i class="bi bi-pencil me-2" aria-hidden="true"></i>Edit</a></li>
+                          <li><hr class="dropdown-divider"></li>
+                          <li><a class="dropdown-item text-danger" href="#"><i class="bi bi-trash me-2" aria-hidden="true"></i>Delete</a></li>
+                        </ul>
+                      </div>
+                    </td>
+                  </tr>
+                  <tr>
+                    <th scope="row" class="fw-semibold text-ink">Item 0005</th>
+                    <td><span class="d-inline-flex align-items-center gap-2"><span class="avatar" aria-hidden="true">IJ</span>Indy J.</span></td>
+                    <td>Category B</td>
+                    <td><span class="badge badge-soft-neutral badge-dot">Draft</span></td>
+                    <td>13 Nov 2026</td>
+                    <td class="col-numeric">98</td>
+                    <td class="col-actions">
+                      <div class="dropdown">
+                        <button class="btn btn-ghost btn-icon btn-sm" type="button" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' aria-expanded="false" aria-label="Row actions for Item 0005"><i class="bi bi-three-dots-vertical" aria-hidden="true"></i></button>
+                        <ul class="dropdown-menu dropdown-menu-end">
+                          <li><a class="dropdown-item" href="#"><i class="bi bi-eye me-2" aria-hidden="true"></i>View</a></li>
+                          <li><a class="dropdown-item" href="#"><i class="bi bi-pencil me-2" aria-hidden="true"></i>Edit</a></li>
+                          <li><hr class="dropdown-divider"></li>
+                          <li><a class="dropdown-item text-danger" href="#"><i class="bi bi-trash me-2" aria-hidden="true"></i>Delete</a></li>
+                        </ul>
+                      </div>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="card-footer d-flex flex-wrap align-items-center justify-content-between gap-2 bg-transparent">
+              <span class="text-body-secondary fs-xs">Showing 1–5 of 128 items</span>
+              <nav aria-label="Table pagination">
+                <ul class="pagination pagination-sm mb-0">
+                  <li class="page-item disabled"><a class="page-link" href="#" tabindex="-1" aria-disabled="true" aria-label="Previous"><i class="bi bi-chevron-left" aria-hidden="true"></i></a></li>
+                  <li class="page-item active" aria-current="page"><a class="page-link" href="#">1</a></li>
+                  <li class="page-item"><a class="page-link" href="#">2</a></li>
+                  <li class="page-item"><a class="page-link" href="#">3</a></li>
+                  <li class="page-item"><a class="page-link" href="#" aria-label="Next"><i class="bi bi-chevron-right" aria-hidden="true"></i></a></li>
+                </ul>
+              </nav>
+            </div>
+          </section>
+
+          <!-- ===============================================================
+               COMPONENT LIBRARY
+               Reference examples of every reusable component. Delete this
+               whole section in a real application.
+               =============================================================== -->
+          <section class="stack-sm" aria-labelledby="library-title">
+            <div>
+              <h2 class="section-title" id="library-title">Component library</h2>
+              <p class="section-description">Reference examples of the reusable components. Copy what you need; delete the rest.</p>
+            </div>
+
+            <div class="row g-4">
+
+              <!-- Buttons -->
+              <div class="col-12 col-xl-6">
+                <div class="card h-100">
+                  <div class="card-header"><h3 class="panel-title"><i class="bi bi-hand-index" aria-hidden="true"></i>Buttons</h3></div>
+                  <div class="card-body stack-sm">
+                    <div class="d-flex flex-wrap gap-2">
+                      <button type="button" class="btn btn-primary">Primary</button>
+                      <button type="button" class="btn btn-dark">Dark</button>
+                      <button type="button" class="btn btn-secondary">Secondary</button>
+                      <button type="button" class="btn btn-danger">Danger</button>
+                      <button type="button" class="btn btn-success">Success</button>
+                      <button type="button" class="btn btn-link">Link</button>
+                    </div>
+                    <div class="d-flex flex-wrap gap-2">
+                      <button type="button" class="btn btn-outline-primary">Outline primary</button>
+                      <button type="button" class="btn btn-outline-secondary">Outline secondary</button>
+                      <button type="button" class="btn btn-outline-danger">Outline danger</button>
+                    </div>
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                      <button type="button" class="btn btn-primary btn-sm">Small</button>
+                      <button type="button" class="btn btn-primary">Default</button>
+                      <button type="button" class="btn btn-primary btn-lg">Large</button>
+                      <button type="button" class="btn btn-primary" disabled>Disabled</button>
+                    </div>
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                      <button type="button" class="btn btn-dark"><i class="bi bi-arrow-repeat me-2" aria-hidden="true"></i>With icon</button>
+                      <button type="button" class="btn btn-secondary btn-icon" aria-label="Settings"><i class="bi bi-gear" aria-hidden="true"></i></button>
+                      <button type="button" class="btn btn-ghost btn-icon" aria-label="More"><i class="bi bi-three-dots" aria-hidden="true"></i></button>
+                      <button type="button" class="btn btn-primary" disabled>
+                        <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Loading…
+                      </button>
+                      <div class="btn-group" role="group" aria-label="Grouped buttons">
+                        <button type="button" class="btn btn-outline-secondary">Left</button>
+                        <button type="button" class="btn btn-outline-secondary">Middle</button>
+                        <button type="button" class="btn btn-outline-secondary">Right</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Forms -->
+              <div class="col-12 col-xl-6">
+                <div class="card h-100">
+                  <div class="card-header"><h3 class="panel-title"><i class="bi bi-ui-checks" aria-hidden="true"></i>Form controls</h3></div>
+                  <div class="card-body">
+                    <form class="row g-3 needs-validation" novalidate data-demo>
+                      <div class="col-12 col-md-6">
+                        <label class="form-label" for="fName">Name</label>
+                        <input class="form-control" id="fName" type="text" placeholder="Enter a name" required>
+                        <div class="invalid-feedback">Please enter a name.</div>
+                      </div>
+                      <div class="col-12 col-md-6">
+                        <label class="form-label" for="fEmail">Email</label>
+                        <input class="form-control" id="fEmail" type="email" placeholder="name@example.com" required>
+                        <div class="invalid-feedback">Please enter a valid email.</div>
+                      </div>
+                      <div class="col-12 col-md-6">
+                        <label class="form-label" for="fType">Type</label>
+                        <select class="form-select" id="fType" required>
+                          <option value="" selected disabled>Choose…</option>
+                          <option>Type A</option>
+                          <option>Type B</option>
+                        </select>
+                        <div class="invalid-feedback">Please choose a type.</div>
+                      </div>
+                      <div class="col-12 col-md-6">
+                        <label class="form-label" for="fAmount">Amount</label>
+                        <div class="input-group">
+                          <span class="input-group-text">€</span>
+                          <input class="form-control" id="fAmount" type="number" min="0" step="0.01" placeholder="0.00">
+                        </div>
+                      </div>
+                      <div class="col-12">
+                        <label class="form-label" for="fNotes">Notes</label>
+                        <textarea class="form-control" id="fNotes" rows="2" placeholder="Optional notes"></textarea>
+                      </div>
+                      <div class="col-12 d-flex flex-wrap gap-4">
+                        <div class="form-check">
+                          <input class="form-check-input" type="checkbox" id="fCheck" checked>
+                          <label class="form-check-label" for="fCheck">Checkbox</label>
+                        </div>
+                        <div class="form-check">
+                          <input class="form-check-input" type="radio" name="fRadio" id="fRadio1" checked>
+                          <label class="form-check-label" for="fRadio1">Radio A</label>
+                        </div>
+                        <div class="form-check">
+                          <input class="form-check-input" type="radio" name="fRadio" id="fRadio2">
+                          <label class="form-check-label" for="fRadio2">Radio B</label>
+                        </div>
+                        <div class="form-check form-switch">
+                          <input class="form-check-input" type="checkbox" role="switch" id="fSwitch" checked>
+                          <label class="form-check-label" for="fSwitch">Switch</label>
+                        </div>
+                      </div>
+                      <div class="col-12 d-flex gap-2">
+                        <button type="submit" class="btn btn-primary">Save</button>
+                        <button type="reset" class="btn btn-secondary">Reset</button>
+                      </div>
+                    </form>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Badges and alerts -->
+              <div class="col-12 col-xl-6">
+                <div class="card h-100">
+                  <div class="card-header"><h3 class="panel-title"><i class="bi bi-bell" aria-hidden="true"></i>Badges and alerts</h3></div>
+                  <div class="card-body stack-sm">
+                    <div class="d-flex flex-wrap gap-2">
+                      <span class="badge badge-soft-primary">Primary</span>
+                      <span class="badge badge-soft-success badge-dot">Success</span>
+                      <span class="badge badge-soft-danger badge-dot">Danger</span>
+                      <span class="badge badge-soft-warning badge-dot">Warning</span>
+                      <span class="badge badge-soft-info badge-dot">Info</span>
+                      <span class="badge badge-soft-neutral">Neutral</span>
+                      <span class="badge text-bg-primary">Solid</span>
+                      <span class="badge text-bg-dark">Solid dark</span>
+                    </div>
+                    <div class="alert alert-success d-flex align-items-start gap-2 mb-0" role="alert">
+                      <i class="bi bi-check-circle-fill" aria-hidden="true"></i>
+                      <div><strong>Saved.</strong> Your changes have been stored.</div>
+                    </div>
+                    <div class="alert alert-danger d-flex align-items-start gap-2 mb-0" role="alert">
+                      <i class="bi bi-x-octagon-fill" aria-hidden="true"></i>
+                      <div><strong>Error.</strong> Something went wrong, please try again.</div>
+                    </div>
+                    <div class="alert alert-warning alert-dismissible fade show mb-0" role="alert">
+                      <i class="bi bi-exclamation-triangle-fill me-2" aria-hidden="true"></i>A dismissible warning message.
+                      <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+                    </div>
+                    <div class="alert alert-info d-flex align-items-start gap-2 mb-0" role="alert">
+                      <i class="bi bi-info-circle-fill" aria-hidden="true"></i>
+                      <div>Informational message with <a class="alert-link" href="#">a link</a>.</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Tabs, dropdown, modal, tooltip -->
+              <div class="col-12 col-xl-6">
+                <div class="card h-100">
+                  <div class="card-header pb-0 border-bottom-0">
+                    <ul class="nav nav-tabs card-header-tabs" id="demoTabs" role="tablist">
+                      <li class="nav-item" role="presentation">
+                        <button class="nav-link active" id="tab-one" data-bs-toggle="tab" data-bs-target="#pane-one" type="button" role="tab" aria-controls="pane-one" aria-selected="true">Tab one</button>
+                      </li>
+                      <li class="nav-item" role="presentation">
+                        <button class="nav-link" id="tab-two" data-bs-toggle="tab" data-bs-target="#pane-two" type="button" role="tab" aria-controls="pane-two" aria-selected="false">Tab two</button>
+                      </li>
+                      <li class="nav-item" role="presentation">
+                        <button class="nav-link" id="tab-three" data-bs-toggle="tab" data-bs-target="#pane-three" type="button" role="tab" aria-controls="pane-three" aria-selected="false">Tab three</button>
+                      </li>
+                    </ul>
+                  </div>
+                  <div class="card-body border-top">
+                    <div class="tab-content">
+                      <div class="tab-pane fade show active" id="pane-one" role="tabpanel" aria-labelledby="tab-one" tabindex="0">
+                        <p class="mb-0">Content of the first tab. Tabs use the standard Bootstrap markup; only the colours are customised.</p>
+                      </div>
+                      <div class="tab-pane fade" id="pane-two" role="tabpanel" aria-labelledby="tab-two" tabindex="0">
+                        <p class="mb-0">Content of the second tab.</p>
+                      </div>
+                      <div class="tab-pane fade" id="pane-three" role="tabpanel" aria-labelledby="tab-three" tabindex="0">
+                        <p class="mb-0">Content of the third tab.</p>
+                      </div>
+                    </div>
+
+                    <hr class="my-4">
+
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                      <div class="dropdown">
+                        <button class="btn btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">Dropdown</button>
+                        <ul class="dropdown-menu">
+                          <li><h6 class="dropdown-header">Actions</h6></li>
+                          <li><a class="dropdown-item" href="#">First action</a></li>
+                          <li><a class="dropdown-item" href="#">Second action</a></li>
+                          <li><hr class="dropdown-divider"></li>
+                          <li><a class="dropdown-item" href="#">Separated action</a></li>
+                        </ul>
+                      </div>
+                      <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#demoModal">
+                        <i class="bi bi-window-stack me-2" aria-hidden="true"></i>Open modal
+                      </button>
+                      <button type="button" class="btn btn-secondary" data-bs-toggle="tooltip" data-bs-title="Tooltip text">Tooltip</button>
+                    </div>
+
+                    <hr class="my-4">
+
+                    <ul class="nav nav-pills" aria-label="Pill navigation example">
+                      <li class="nav-item"><a class="nav-link active" aria-current="page" href="#">Active</a></li>
+                      <li class="nav-item"><a class="nav-link" href="#">Link</a></li>
+                      <li class="nav-item"><a class="nav-link" href="#">Link</a></li>
+                      <li class="nav-item"><a class="nav-link disabled" aria-disabled="true">Disabled</a></li>
+                    </ul>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Chart placeholder -->
+              <div class="col-12">
+                <div class="card">
+                  <div class="card-header panel-header">
+                    <h3 class="panel-title"><i class="bi bi-pie-chart" aria-hidden="true"></i>Chart placeholder</h3>
+                    <span class="badge badge-soft-neutral">Mount any chart library here</span>
+                  </div>
+                  <div class="card-body">
+                    <div class="chart-placeholder" id="chart-slot">
+                      <i class="bi bi-graph-up" aria-hidden="true"></i>
+                      <strong class="text-ink">Chart area</strong>
+                      <span>Render Chart.js, ECharts or any other library inside this container.</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+            </div>
+          </section>
+
+        </div><!-- /.app-content__inner -->
+      </main>
+
+      <footer class="app-footer">
+        &copy; <span data-year>2026</span> <span data-app-name>Application Name</span>
+      </footer>
+    </div><!-- /.app-main -->
+  </div><!-- /.app-shell -->
+
+  <!-- Modal (can live anywhere in the body) -->
+  <div class="modal fade" id="demoModal" tabindex="-1" aria-labelledby="demoModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h2 class="modal-title" id="demoModalLabel">Modal title</h2>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <p class="mb-0">Modal body text goes here. Use it for confirmations, short forms or details.</p>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+          <button type="button" class="btn btn-primary" data-bs-dismiss="modal">Confirm</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"
+          integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

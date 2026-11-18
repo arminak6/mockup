@@ -30,6 +30,7 @@ def test_demo_prompt_and_mobile_keep_one_latest_result():
     submit(app)
     assert "fixed demo" in app.info[0].value
     first_html = app.session_state["result"].html
+    assert app.session_state["result"].suggestions == ()
     app.radio(key="device").set_value("Mobile").run()
     assert not app.exception
     assert app.session_state["result"].html == first_html
@@ -366,3 +367,104 @@ def test_scope_switch_preserves_draft_and_pending_local_edits_block_model_reques
     assert app.radio(key="edit_scope").disabled
     assert next(button for button in app.button if button.label == "Propose changes").disabled
     assert len(backend["requests"]) == 1
+
+
+SUGGESTIONS = [{"label": "Improve contrast", "instruction": "Improve text contrast throughout the current app."},
+               {"label": "Clarify navigation", "instruction": "Make the active navigation item clearer."}]
+
+
+def app_with_suggestions(backend, suggestions):
+    payload = json.loads(backend["body"])
+    payload["suggestions"] = suggestions
+    backend["body"] = json.dumps(payload).encode()
+    return start_editable_app(backend)
+
+
+@pytest.mark.parametrize("count", [0, 1, 2])
+def test_optional_suggestions_render_without_extra_model_request(backend, count):
+    app, _ = app_with_suggestions(backend, SUGGESTIONS[:count])
+    buttons = [button for button in app.button if button.key and button.key.startswith("suggestion_")]
+    assert len(buttons) == count
+    assert all(not button.disabled for button in buttons)
+    assert len(backend["requests"]) == 1
+    app.run()
+    assert len(backend["requests"]) == 1
+
+
+def test_suggestion_click_uses_current_html_and_visible_model_then_reviews_fresh_suggestions(backend):
+    app, payload = app_with_suggestions(backend, SUGGESTIONS)
+    app.selectbox(key="edit_model").select("haiku-5.5").run()
+    assert len(backend["requests"]) == 1
+    payload["html"] = CHANGED
+    payload["model"] = "haiku-5.5"
+    payload["suggestions"] = [{"label": "Improve spacing", "instruction": "Increase spacing between controls."}]
+    payload["cost"] = {**payload["cost"], "input_usd": "0.00280000", "output_usd": "0.02800000", "total_usd": "0.03080000"}
+    backend["body"] = json.dumps(payload).encode()
+    app.button(key="suggestion_0").click().run()
+    assert not app.exception
+    assert backend["requests"][-1] == ("/api/mockups/edits", {
+        "source_html": ORIGINAL, "scope": "whole", "instruction": SUGGESTIONS[0]["instruction"], "model": "haiku-5.5",
+    })
+    assert app.session_state["result"].html == ORIGINAL
+    assert app.session_state["pending_result"].html == CHANGED
+    assert app.session_state["pending_suggestion"] == "Improve contrast"
+    assert app.button(key="suggestion_0").label == "Improve spacing"
+    assert app.button(key="suggestion_0").disabled
+    assert app.selectbox(key="edit_model").disabled
+    assert app.metric[0].value == "$0.030800"
+    app.run()
+    assert len(backend["requests"]) == 2
+    app.button(key="accept_changes").click().run()
+    assert app.button(key="suggestion_0").label == "Improve spacing"
+    assert not app.button(key="suggestion_0").disabled
+    assert app.selectbox(key="edit_model").value == "haiku-5.5"
+    app.button(key="undo_changes").click().run()
+    assert app.session_state["result"].html == ORIGINAL
+    assert app.button(key="suggestion_0").label == "Improve contrast"
+    assert app.metric[0].value == "$0.030800"
+    assert len(backend["requests"]) == 2
+
+
+def test_failed_suggestion_preserves_html_and_local_edits_retire_stale_suggestions(backend):
+    app, _ = app_with_suggestions(backend, SUGGESTIONS)
+    backend["status"] = 503
+    app.radio(key="device").set_value("Mobile").run()
+    app.button(key="suggestion_1").click().run()
+    assert not app.exception
+    assert app.error and app.session_state["result"].html == ORIGINAL
+    assert app.session_state["pending_result"] is None
+    assert not app.button(key="suggestion_1").disabled
+    assert app.metric[0].value == "Unavailable"
+    assert len(backend["requests"]) == 2
+    app.radio(key="device").set_value("Personalize").run()
+    app.session_state["selection"] = dict(SELECTION)
+    app.session_state["selection_colors"] = {"color": "#FFFFFF"}
+    app.session_state["color_property"] = "color"
+    app.session_state["color_value"] = "#FFFFFF"
+    app.run()
+    app.button(key="color_preset_green").click().run()
+    assert not app.exception
+    assert not app.session_state["pending_result"].suggestions
+    app.button(key="accept_local").click().run()
+    assert not app.session_state["result"].suggestions
+    assert not [button for button in app.button if button.key and button.key.startswith("suggestion_")]
+    app.button(key="undo_changes").click().run()
+    assert app.button(key="suggestion_0").label == "Improve contrast"
+    assert len(backend["requests"]) == 2
+    app.button(key="clear_workspace").click().run()
+    assert app.session_state["pending_suggestion"] is None
+    assert app.session_state["result"] is None
+    assert app.metric[0].value == "$0.000000"
+
+
+def test_manual_edit_also_replaces_suggestions(backend):
+    app, payload = app_with_suggestions(backend, SUGGESTIONS)
+    payload["html"] = CHANGED
+    payload["suggestions"] = []
+    backend["body"] = json.dumps(payload).encode()
+    app.text_area(key="edit_instruction").set_value("Make the selected button green")
+    next(button for button in app.button if button.label == "Propose changes").click().run()
+    assert not app.exception
+    assert app.session_state["pending_result"].suggestions == ()
+    assert not [button for button in app.button if button.key and button.key.startswith("suggestion_")]
+    assert len(backend["requests"]) == 2

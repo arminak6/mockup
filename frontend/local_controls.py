@@ -74,7 +74,8 @@ def stage_local_changes(*, colors=None, texts=None) -> None:
         st.session_state.local_edit_error = str(error)
         return
     st.session_state.color_changes, st.session_state.text_changes = colors, texts
-    st.session_state.pending_result = replace(st.session_state.result, html=html)
+    # Local edits can fulfill/obsolete a suggestion; no extra inference to refresh it.
+    st.session_state.pending_result = replace(st.session_state.result, html=html, suggestions=())
     st.session_state.pending_kind = "local"
     st.session_state.local_edit_error = None
 

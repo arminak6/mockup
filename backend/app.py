@@ -75,6 +75,12 @@ class CostEstimate(BaseModel):
     rates_as_of: str
 
 
+class ImprovementSuggestion(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    label: str = Field(min_length=1, max_length=80, strict=True)
+    instruction: str = Field(min_length=1, max_length=1000, strict=True)
+
+
 class MockupResponse(BaseModel):
     format: Literal["html"]
     html: str
@@ -87,6 +93,7 @@ class MockupResponse(BaseModel):
     elapsed_seconds: float
     usage: dict[str, int]
     cost: CostEstimate | None = None
+    suggestions: list[ImprovementSuggestion] = Field(default_factory=list, max_length=2)
 
 
 @app.exception_handler(GenerationError)

@@ -199,3 +199,23 @@ def test_invalid_generator_edit_scope_never_invokes_aws(generator, scope, select
         service.edit(HTML, selection, "Change the theme", "sonnet-5.5", scope=scope)
     assert error.value.code == "invalid_request"
     runtime.converse.assert_not_called()
+
+
+@pytest.mark.parametrize("model", ["sonnet-5.5", "opus-5.5", "haiku-5.5", "fable-5.2"])
+@pytest.mark.parametrize("operation", ["generate", "selected", "whole"])
+def test_suggestions_and_html_share_one_model_call_and_report_total_usage(generator, model, operation):
+    service, runtime = generator
+    suggestions = [{"label": "Migliora contrasto", "instruction": "Migliora il contrasto del testo mantenendo il layout."}]
+    metadata = '<script type="application/json" data-mockup-suggestions>' + json.dumps(suggestions) + '</script>'
+    runtime.converse.return_value = response(html=HTML.replace('</body>', metadata + '</body>'))
+    if operation == "generate":
+        result = service.generate("Crea BEALERT", model)
+    else:
+        selection = {"selector": "h1", "tag": "h1", "text": "Mappa", "html": "<h1>Mappa</h1>"} if operation == "selected" else None
+        result = service.edit(HTML, selection, "Aggiorna il tema", model, scope="selected" if operation == "selected" else "whole")
+    runtime.converse.assert_called_once()
+    assert result["suggestions"] == suggestions
+    assert result["html"] == HTML
+    assert result["usage"] == {"input_tokens": 10, "output_tokens": 20}
+    assert result["cost"] is not None
+    assert "private reasoning" not in str(result)

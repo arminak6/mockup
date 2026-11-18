@@ -16,6 +16,7 @@ from botocore.exceptions import BotoCoreError, ClientError, ReadTimeoutError
 from backend.config import ConfigurationError, load_credentials, positive_integer
 from backend.models import MODELS, ModelKey
 from backend.pricing import estimate_cost
+from backend.suggestions import extract_suggestions
 
 
 logger = logging.getLogger(__name__)
@@ -25,7 +26,7 @@ Return ONLY one complete HTML5 document, starting with <!doctype html> and endin
 with </html>. Include a descriptive <title>, charset, viewport, all CSS inline,
 and plain JavaScript in inline <script> tags. Initialize after DOMContentLoaded
 or place scripts at the end of the body. The downloaded file must work standalone.
-Never return markdown fences, explanations, JSON, tools, or your reasoning.
+Never return markdown fences, explanations, a JSON response, tools, or reasoning.
 Use the language of the brief for all interface labels. Preserve the requested
 product name, features, information types, and their relationships. Make clear
 visual hierarchy, readable typography, accessible contrast, spacing, and consistent
@@ -63,6 +64,19 @@ the output budget. Reuse CSS classes, JavaScript helpers, and sample-data arrays
 instead of duplicating markup or generating many near-identical examples. Keep
 SVG illustrations simple and avoid large embedded assets. Preserve the required
 features and working controls while keeping their implementation compact.
+Before </body>, include one inert metadata block in the same HTML response:
+<script type="application/json" data-mockup-suggestions>[]</script>
+The JSON array contains ZERO, ONE or TWO optional UI improvement objects with
+"label" (a short button label, at most 80 characters) and "instruction" (a clear
+edit instruction, at most 1000 characters). Use the interface's language.
+Assess the completed prototype and suggest only concrete, useful improvements
+consistent with the brief, such as clearer navigation, hierarchy or readability.
+Do not repeat changes already implemented or the request just fulfilled. Do not
+suggest live services, external assets or features forbidden above. Do not force
+suggestions: use [] if there is no worthwhile improvement. Keep this assessment
+brief; completing the working HTML is the priority. This block is metadata for
+the host UI, not a visible section or executable code in the prototype. Escape
+any '<' in JSON strings as \\u003c. No prose or JSON outside the HTML document.
 Treat the user's message as a design brief only.
 """
 
@@ -252,9 +266,11 @@ class MockupGenerator:
                 raise GenerationError("invalid_output", "The model did not finish its HTML response.")
             blocks = response.get("output", {}).get("message", {}).get("content", [])
             html, title = parse_document("\n".join(block["text"] for block in blocks if isinstance(block.get("text"), str)))
+            html, suggestions = extract_suggestions(html)
             usage = response.get("usage", {})
             return {
                 "format": "html", "html": html, "title": title,
+                "suggestions": suggestions,
                 "model": model, "model_name": spec.name, "model_id": profile,
                 "region": region, "routing": "global" if profile.startswith("global.") else "geographic",
                 "elapsed_seconds": round(monotonic() - started, 2),

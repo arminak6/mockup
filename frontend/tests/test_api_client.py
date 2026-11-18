@@ -131,3 +131,23 @@ def test_missing_or_invalid_cost_does_not_discard_successful_html(backend, cost)
     result = generate_mockup("Make a homepage")
     assert result.html == "<h1>Hello</h1>"
     assert result.cost is None
+
+
+@pytest.mark.parametrize("count", [0, 1, 2])
+def test_suggestions_parse_from_the_existing_response_without_extra_requests(backend, count):
+    payload = json.loads(backend["body"])
+    payload["suggestions"] = [{"label": f"Improvement {index}", "instruction": f"Make improvement {index} in the existing UI."} for index in range(count)]
+    backend["body"] = json.dumps(payload).encode()
+    result = generate_mockup("Make an app")
+    assert len(result.suggestions) == count
+    assert result.html == payload["html"] and result.cost.total_usd == Decimal("0.02420000")
+    assert len(backend["requests"]) == 1
+
+
+def test_suggestions_are_bounded_deduplicated_and_optional_at_http_boundary(backend):
+    from frontend.api_client import parse_suggestions
+    one = {"label": "Improve contrast", "instruction": "Use readable text colors."}
+    two = {"label": "Improve hierarchy", "instruction": "Make the main heading clearer."}
+    assert len(parse_suggestions([one, one, {}, two, {"label": "Third", "instruction": "Third change"}])) == 2
+    for malformed in [None, {}, "not a list", [{"label": "x", "instruction": 1}], [{"label": "x", "instruction": "x" * 1001}]]:
+        assert parse_suggestions(malformed) == ()

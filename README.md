@@ -101,6 +101,29 @@ keep the accepted version until acceptance. Failed requests preserve the current
 mockup; retrying is manual. Scope switches do not call a model. Finish any pending
 local text/color proposal before switching scope or requesting a model edit.
 
+### Suggested improvements
+
+Each AI generation or edit can return **zero, one or two** optional improvements.
+When present, they appear as buttons under **Suggested improvements**, in the
+prototype's language. No suggestions are forced when the model has none.
+They are generated in the **same model response** as the HTML, without a second
+analysis request. Their output tokens are included in the normal cost estimate.
+
+Choose an **Edit model** and click a suggestion to propose that improvement using
+the current accepted HTML. This makes one normal whole-mockup edit request with
+its usual cost; no element selection is required. Review with **Accept changes**
+or **Undo**. This also works in Mobile preview. Suggestions accompanying a pending
+proposal are disabled until you accept or undo it, so changes cannot be stacked
+over an unreviewed version. Accepted results use their own fresh suggestions;
+Undo restores those belonging to the previous version. Failed requests keep
+the current mockup and allow a manual retry.
+
+Local text/color editing makes no suggestion request and retires older
+suggestions when accepted. Undo restores them with the prior version. Demo
+mode shows no model suggestions. Suggestion metadata is kept separate from the
+preview, HTML source and downloads; malformed or absent optional metadata leaves
+an otherwise valid mockup usable with no suggestions.
+
 ### Change colors locally
 
 Select an element in **Personalize** to open **Selected colors** on the left.

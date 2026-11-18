@@ -132,3 +132,16 @@ def test_edit_scope_and_selection_must_agree_before_inference(api, scope, select
     assert response.json()["error"]["code"] == "invalid_request"
     generator.edit.assert_not_called()
     generator.generate.assert_not_called()
+
+
+def test_suggestions_survive_response_serialization_for_generation_and_edits(api):
+    client, generator = api
+    payload = generator.generate.side_effect("Brief", "sonnet-5.5")
+    suggestions = [{"label": "Improve contrast", "instruction": "Increase the readability of the smaller text."}]
+    payload["suggestions"] = suggestions
+    generator.generate.side_effect = None
+    generator.generate.return_value = payload
+    generator.edit.return_value = payload
+    assert client.post('/api/mockups', json={"prompt": "A mockup"}).json()["suggestions"] == suggestions
+    assert client.post('/api/mockups/edits', json={"source_html": SOURCE, "scope": "whole", "instruction": "A new theme"}).json()["suggestions"] == suggestions
+    assert generator.generate.call_count == generator.edit.call_count == 1

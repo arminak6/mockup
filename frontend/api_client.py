@@ -51,12 +51,43 @@ class CostEstimate:
 
 
 @dataclass(frozen=True)
+class ImprovementSuggestion:
+    label: str
+    instruction: str
+
+
+@dataclass(frozen=True)
 class MockupResult:
     html: str
     title: str = "Your mockup"
     model: str = ""
     elapsed_seconds: float = 0
     cost: CostEstimate | None = None
+    suggestions: tuple[ImprovementSuggestion, ...] = ()
+
+
+def parse_suggestions(value) -> tuple[ImprovementSuggestion, ...]:
+    if not isinstance(value, list):
+        return ()
+    result, labels, instructions = [], set(), set()
+    for item in value[:8]:
+        if not isinstance(item, dict):
+            continue
+        label, instruction = item.get("label"), item.get("instruction")
+        if not isinstance(label, str) or not isinstance(instruction, str):
+            continue
+        label, instruction = " ".join(label.split()), instruction.strip()
+        if not 1 <= len(label) <= 80 or not 1 <= len(instruction) <= 1000 or "\x00" in label + instruction:
+            continue
+        instruction_key = " ".join(instruction.split()).casefold()
+        if label.casefold() in labels or instruction_key in instructions:
+            continue
+        result.append(ImprovementSuggestion(label, instruction))
+        labels.add(label.casefold())
+        instructions.add(instruction_key)
+        if len(result) == 2:
+            break
+    return tuple(result)
 
 
 def parse_cost(payload: dict) -> CostEstimate | None:
@@ -208,4 +239,5 @@ def _request_mockup(path: str, body: dict, model: str) -> MockupResult:
     elapsed = payload.get("elapsed_seconds", 0)
     if not isinstance(elapsed, (int, float)) or not math.isfinite(elapsed) or elapsed < 0:
         elapsed = 0
-    return MockupResult(html=html, title=title.strip()[:160], model=model, elapsed_seconds=elapsed, cost=parse_cost(payload))
+    return MockupResult(html=html, title=title.strip()[:160], model=model, elapsed_seconds=elapsed,
+                        cost=parse_cost(payload), suggestions=parse_suggestions(payload.get("suggestions")))
