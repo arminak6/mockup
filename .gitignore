@@ -1,10 +1,21 @@
+# Local credentials and configuration
 aws_credentials.json
-**/aws_credentials.json
 .env
 .env.*
 !.env.example
+
+# Python environments, caches, and test output
 .venv/
 __pycache__/
 *.py[cod]
 .pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# Local project notes and development tools
+/PROJECT_KNOWLEDGE.md
 /codex_helper/
+/requirements-dev.txt
+/backend/tests/
+/frontend/tests/

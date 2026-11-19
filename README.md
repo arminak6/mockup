@@ -304,10 +304,18 @@ python -m streamlit run frontend/app.py --theme.base=light --theme.primaryColor=
 
 ## Checks
 
+Validate the Docker Compose configuration from the repository root:
+
+```sh
+docker compose config --quiet
+```
+
+If you have local copies of `requirements-dev.txt`, `backend/tests/` and
+`frontend/tests/`, run the Python checks with:
+
 ```sh
 python -m pip install -r requirements-dev.txt
 python -m pytest backend/tests frontend/tests -q
-docker compose config --quiet
 ```
 
 Automated tests use fake AWS credentials and simulated model responses. They
