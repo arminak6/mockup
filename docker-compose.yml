@@ -3,7 +3,7 @@ services:
     build:
       context: ./backend
     ports:
-      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:${MOCKUP_BACKEND_PORT:-8001}:8000"
     volumes:
       - type: bind
         source: ./aws_credentials.json
@@ -30,7 +30,7 @@ services:
     build:
       context: ./frontend
     ports:
-      - "127.0.0.1:8501:8501"
+      - "127.0.0.1:${MOCKUP_FRONTEND_PORT:-8503}:8501"
     environment:
       UI_MODE: ${UI_MODE:-api}
       BACKEND_URL: ${BACKEND_URL:-http://backend:8000}

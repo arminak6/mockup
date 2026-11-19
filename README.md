@@ -12,9 +12,12 @@ Keep your existing `aws_credentials.json` at the repository root, then run:
 docker compose up --build
 ```
 
-- UI: <http://localhost:8501>
-- API documentation: <http://localhost:8000/docs>
-- API health: <http://localhost:8000/health>
+- [UI](http://localhost:8503)
+- [API documentation](http://localhost:8001/docs)
+- [API health](http://localhost:8001/health)
+
+These are the default host ports for Docker Compose. Set `MOCKUP_BACKEND_PORT`
+and `MOCKUP_FRONTEND_PORT` in `.env` to customize them.
 
 Use `docker compose up --build -d` to run in the background and
 `docker compose down` to stop. Both services run as non-root users. The backend
@@ -248,6 +251,8 @@ Optionally copy `.env.example` to `.env`. Docker Compose reads it automatically.
 | Setting | Default |
 | --- | --- |
 | `UI_MODE` | `api` |
+| `MOCKUP_BACKEND_PORT` | `8001` |
+| `MOCKUP_FRONTEND_PORT` | `8503` |
 | `BACKEND_URL` in Docker | `http://backend:8000` |
 | `BACKEND_TIMEOUT_SECONDS` | `330` |
 | `BEDROCK_TIMEOUT_SECONDS` | `300` |
