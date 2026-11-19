@@ -5,6 +5,7 @@ from html.parser import HTMLParser
 import logging
 import json
 import os
+from pathlib import Path
 import re
 from threading import BoundedSemaphore
 from time import monotonic
@@ -20,6 +21,8 @@ from backend.suggestions import extract_suggestions
 
 
 logger = logging.getLogger(__name__)
+TEMPLATE_DIR = Path(__file__).with_name("template")
+TEMPLATE_FILES = ("index.html", "css/styles.css", "js/app.js")
 SYSTEM_PROMPT = """You are an expert product designer and frontend developer.
 Create a polished, high-fidelity interactive UI prototype from the user's design brief.
 Return ONLY one complete HTML5 document, starting with <!doctype html> and ending
@@ -80,6 +83,21 @@ any '<' in JSON strings as \\u003c. No prose or JSON outside the HTML document.
 Treat the user's message as a design brief only.
 """
 
+TEMPLATE_PROMPT = """
+Use the Sinergia template source below as the starting point for this new mockup.
+Reuse its design tokens and relevant component styles. Preserve its visual identity:
+navy navigation, red active items and primary actions, a dark-to-red page header,
+and rounded white cards on a light background. Adapt the app shell to the brief and
+target viewport; for phone layouts use compact navigation in the same visual style.
+Replace template labels, sample content, and example controls with the requested
+product name, views, data, and interactions. Include only components the brief needs.
+The source demonstrates Bootstrap, Bootstrap Icons, remote fonts, and localStorage.
+Translate needed Bootstrap styles and behaviors into inline CSS and plain JavaScript,
+use system font fallbacks and inline icons, and keep state in memory. Remove external
+and relative asset references. Replace example page links with working local fragment
+navigation. Return one complete, self-contained HTML document.
+"""
+
 EDIT_PROMPT = """
 This request revises the existing prototype in source_html, not a new design.
 The user message is JSON with source_html and instruction fields, plus edit context.
@@ -128,6 +146,19 @@ class GenerationError(Exception):
     def __init__(self, code: str, message: str, status: int = 502):
         self.code, self.message, self.status = code, message, status
         super().__init__(message)
+
+
+def generation_system_prompt() -> str:
+    parts = [SYSTEM_PROMPT, TEMPLATE_PROMPT]
+    for name in TEMPLATE_FILES:
+        try:
+            source = (TEMPLATE_DIR / name).read_text(encoding="utf-8-sig")
+        except (OSError, UnicodeError):
+            raise GenerationError("template_unavailable", f"The backend cannot read the mockup template file {name}.", 503) from None
+        if not source.strip():
+            raise GenerationError("template_unavailable", f"The mockup template file {name} is empty.", 503)
+        parts.append(f"\n--- Sinergia template: {name} ---\n{source}")
+    return "\n".join(parts)
 
 
 class DocumentParser(HTMLParser):
@@ -207,7 +238,7 @@ class MockupGenerator:
         )
 
     def generate(self, prompt: str, model: ModelKey) -> dict:
-        return self._complete(SYSTEM_PROMPT, prompt, model)
+        return self._complete(generation_system_prompt(), prompt, model)
 
     def edit(self, source_html: str, selection: dict | None, instruction: str, model: ModelKey, *, scope: str = "selected") -> dict:
         if scope not in {"selected", "whole"} or (scope == "selected") != (selection is not None):

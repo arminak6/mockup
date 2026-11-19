@@ -25,6 +25,7 @@ ERROR_MESSAGES = {
     "retention_required": "This model requires an AWS data retention setting. Ask the AWS administrator to configure it.",
     "credentials_invalid": "AWS credentials are invalid or expired. Update the backend credential file and restart the backend.",
     "backend_configuration": "The backend's AWS configuration is invalid. Check its credential file and environment settings.",
+    "template_unavailable": "The backend couldn't load the Sinergia template. Check the files in backend/template.",
     "model_configuration": "AWS rejected this model's configuration. Check its region, profile, and access prerequisites.",
     "rate_limited": "AWS throttled this model or its quota was exceeded. Wait, then try again.",
     "generation_timeout": "Generation timed out. Try again with a simpler brief.",

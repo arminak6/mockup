@@ -5,6 +5,13 @@ Converse once, and returns a complete HTML/CSS/JavaScript prototype. The UI prev
 downloads that document. There is no chat history, database, or generated-file
 storage in the application.
 
+New mockups use `template/index.html`, `template/css/styles.css`, and
+`template/js/app.js` as the design reference. The backend sends these files with
+each generation and asks the model to adapt the layout, components, and content
+to the brief. The generated HTML uses inline styles and plain JavaScript so the
+template's Bootstrap and CDN dependencies are unnecessary. Template source counts
+toward model input usage. Edits continue from the current mockup's HTML.
+
 Generation instructions request plain inline JavaScript with working local
 navigation, toggles, filters, detail panels, and forms using sample data. State
 stays in memory; no frameworks, external assets, APIs, storage, or real
@@ -111,7 +118,8 @@ it is not a billing total. No additional AWS calls are made to calculate costs.
 Errors use `{"error":{"code":"...","message":"..."}}`. Important codes:
 `model_access_denied`, `retention_required`, `credentials_invalid`,
 `model_configuration`, `rate_limited`, `generation_timeout`, `output_truncated`,
-`model_refused`, `invalid_output`, `backend_configuration`, `service_unavailable`, and `backend_busy`.
+`model_refused`, `invalid_output`, `backend_configuration`, `template_unavailable`,
+`service_unavailable`, and `backend_busy`.
 Provider error messages and credentials are never returned. The frontend maps
 these codes to fixed, actionable messages.
 
