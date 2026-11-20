@@ -1,5 +1,6 @@
 """HTTP boundary: the frontend never reads AWS credentials or calls AWS."""
 
+from base64 import b64encode
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from http.client import HTTPException
@@ -14,6 +15,11 @@ from urllib.request import Request, urlopen
 
 MAX_PROMPT_CHARS = 8_000
 MAX_RESPONSE_BYTES = 5 * 1024 * 1024
+MAX_DOCUMENT_BYTES = 4 * 1024 * 1024
+MAX_DOCUMENTS = 5
+MAX_BRIEF_CHARS = 24_000
+DOCUMENT_FORMATS = ("pdf", "docx", "txt")
+READER_NAMES = {"nova-lite": "Amazon Nova Lite", "haiku-5.5": "Claude Haiku 5.5"}
 MODEL_NAMES = {
     "sonnet-5.5": "Sonnet 5.5",
     "opus-5.5": "Opus 5.5",
@@ -35,11 +41,17 @@ ERROR_MESSAGES = {
     "provider_unavailable": "AWS could not complete generation. Please try again later.",
     "service_unavailable": "AWS reports this model is temporarily unavailable (503). Wait a moment and try again, or choose another model.",
     "backend_busy": "Two generations are already running. Try again shortly.",
+    "document_read_failed": "The reader could not finish a usable project brief. Try fewer documents or choose the other reader.",
 }
 
 
 class ApiError(Exception):
     """A connection or response problem safe to display to the user."""
+
+    def __init__(self, message: str, *, cost: "CostEstimate | None" = None, no_charge: bool = False):
+        self.cost = cost
+        self.no_charge = no_charge
+        super().__init__(message)
 
 
 @dataclass(frozen=True)
@@ -49,6 +61,12 @@ class CostEstimate:
     output_usd: Decimal
     input_tokens: int
     output_tokens: int
+
+
+@dataclass(frozen=True)
+class DocumentBrief:
+    brief: str
+    cost: CostEstimate | None
 
 
 @dataclass(frozen=True)
@@ -120,10 +138,23 @@ def validate_prompt(prompt: str) -> str:
     return cleaned
 
 
-def generate_mockup(prompt: str, model: str = "sonnet-5.5") -> MockupResult:
+def generate_mockup(prompt: str, model: str = "sonnet-5.5", *, document_brief: str | None = None) -> MockupResult:
     """Make exactly one request using configuration from the server environment."""
-    prompt = validate_prompt(prompt)
-    return _request_mockup("/api/mockups", {"prompt": prompt, "model": model}, model)
+    body = {"prompt": validate_prompt(prompt), "model": model}
+    if document_brief is not None:
+        body["document_brief"] = document_brief
+    return _request_mockup("/api/mockups", body, model)
+
+
+def read_documents(files: list[tuple[str, bytes]], model: str) -> DocumentBrief:
+    if model not in READER_NAMES:
+        raise ApiError("Choose one of the supported document readers.")
+    documents = [{"format": extension, "data": b64encode(data).decode("ascii")} for extension, data in files]
+    payload = _request("/api/mockups/document-brief", {"model": model, "documents": documents}, READER_NAMES[model])
+    brief, cost = payload.get("brief"), parse_cost(payload)
+    if payload.get("model") != model or not isinstance(brief, str) or not 1 <= len(brief.strip()) <= MAX_BRIEF_CHARS:
+        raise ApiError("The backend returned an invalid project brief.", cost=cost)
+    return DocumentBrief(brief.strip(), cost)
 
 
 def valid_selection(value) -> dict | None:
@@ -164,6 +195,26 @@ def edit_mockup(source_html: str, selection: dict | None, instruction: str, mode
 def _request_mockup(path: str, body: dict, model: str) -> MockupResult:
     if model not in MODEL_NAMES:
         raise ApiError("Choose one of the supported Claude models.")
+    payload = _request(path, body, MODEL_NAMES[model])
+    cost = parse_cost(payload)
+    if payload.get("format") != "html":
+        raise ApiError("The backend must return a mockup in HTML format.", cost=cost)
+    if payload.get("model") != model:
+        raise ApiError("The backend returned a result for a different or unspecified model.", cost=cost)
+    html = payload.get("html")
+    if not isinstance(html, str) or not html.strip():
+        raise ApiError("The backend returned an empty or invalid HTML mockup.", cost=cost)
+    title = payload.get("title", "Your mockup")
+    if not isinstance(title, str) or not title.strip():
+        title = "Your mockup"
+    elapsed = payload.get("elapsed_seconds", 0)
+    if not isinstance(elapsed, (int, float)) or not math.isfinite(elapsed) or elapsed < 0:
+        elapsed = 0
+    return MockupResult(html=html, title=title.strip()[:160], model=model, elapsed_seconds=elapsed,
+                        cost=cost, suggestions=parse_suggestions(payload.get("suggestions")))
+
+
+def _request(path: str, body: dict, model_name: str) -> dict:
     base_url = os.getenv("BACKEND_URL", "http://localhost:8000").rstrip("/")
     try:
         parsed = urlsplit(base_url)
@@ -197,13 +248,21 @@ def _request_mockup(path: str, body: dict, model: str) -> MockupResult:
         with urlopen(request, timeout=timeout) as response:
             raw = response.read(MAX_RESPONSE_BYTES + 1)
     except HTTPError as exc:
+        cost = None
         try:
             error_payload = json.loads(exc.read(16 * 1024))
-            error_code = error_payload.get("error", {}).get("code")
+            error = error_payload.get("error", {})
+            error_code = error.get("code")
+            if isinstance(error_code, str):
+                cost = parse_cost(error_payload)
         except (ValueError, AttributeError, OSError):
             error_code = None
+        if error_code == "invalid_documents":
+            message = error.get("message")
+            if isinstance(message, str) and 0 < len(message) <= 250:
+                raise ApiError(message, no_charge=True) from None
         if isinstance(error_code, str) and error_code in ERROR_MESSAGES:
-            raise ApiError(f"{MODEL_NAMES[model]}: {ERROR_MESSAGES[error_code]}") from None
+            raise ApiError(f"{model_name}: {ERROR_MESSAGES[error_code]}", cost=cost) from None
         messages = {
             400: "The backend could not accept this prompt. Try rephrasing it.",
             401: "The backend requires authentication. Check its configuration.",
@@ -214,7 +273,7 @@ def _request_mockup(path: str, body: dict, model: str) -> MockupResult:
             503: "The generation service is temporarily unavailable. Try again shortly.",
             504: "Generation took too long. Try a shorter prompt.",
         }
-        raise ApiError(messages.get(exc.code, "Generation failed on the backend. Please try again.")) from None
+        raise ApiError(messages.get(exc.code, "The model request failed. Please try again."), cost=cost) from None
     except (TimeoutError, URLError, OSError, HTTPException):
         raise ApiError(
             "Could not reach the backend, or the request timed out. "
@@ -227,18 +286,6 @@ def _request_mockup(path: str, body: dict, model: str) -> MockupResult:
         payload = json.loads(raw)
     except (ValueError, UnicodeDecodeError):
         raise ApiError("The backend returned an invalid JSON response.") from None
-    if not isinstance(payload, dict) or payload.get("format") != "html":
-        raise ApiError("The backend must return a mockup in HTML format.")
-    if payload.get("model") != model:
-        raise ApiError("The backend returned a result for a different or unspecified model.")
-    html = payload.get("html")
-    if not isinstance(html, str) or not html.strip():
-        raise ApiError("The backend returned an empty or invalid HTML mockup.")
-    title = payload.get("title", "Your mockup")
-    if not isinstance(title, str) or not title.strip():
-        title = "Your mockup"
-    elapsed = payload.get("elapsed_seconds", 0)
-    if not isinstance(elapsed, (int, float)) or not math.isfinite(elapsed) or elapsed < 0:
-        elapsed = 0
-    return MockupResult(html=html, title=title.strip()[:160], model=model, elapsed_seconds=elapsed,
-                        cost=parse_cost(payload), suggestions=parse_suggestions(payload.get("suggestions")))
+    if not isinstance(payload, dict):
+        raise ApiError("The backend returned an invalid JSON response.")
+    return payload

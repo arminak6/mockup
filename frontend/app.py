@@ -1,15 +1,65 @@
 """Run from the repository root: python -m streamlit run frontend/app.py."""
 
-import os
+from dataclasses import dataclass
 from decimal import Decimal
+from hashlib import sha256
+import os
+from pathlib import PurePath
 
 import streamlit as st
 
-from frontend.api_client import ApiError, MAX_PROMPT_CHARS, MODEL_NAMES, generate_mockup, edit_mockup, valid_selection, validate_prompt
+from frontend.api_client import (
+    ApiError, CostEstimate, DOCUMENT_FORMATS, MAX_DOCUMENT_BYTES, MAX_DOCUMENTS, MAX_PROMPT_CHARS,
+    MODEL_NAMES, READER_NAMES, edit_mockup, generate_mockup, read_documents, valid_selection, validate_prompt,
+)
 from frontend.demo import demo_mockup
 from frontend.preview import preview_document
 from frontend.editor_preview import editable_preview, document_revision
 from frontend.local_controls import reset_local_changes, remember_local_selection, render_local_controls
+
+
+@dataclass(frozen=True)
+class RequestCharge:
+    stage: str
+    model_name: str
+    cost: CostEstimate | None
+    reused: bool = False
+
+
+def add_charge(stage: str, model_name: str, cost: CostEstimate | None, *, reused: bool = False) -> None:
+    st.session_state.latest_request_charges = (
+        *st.session_state.latest_request_charges, RequestCharge(stage, model_name, cost, reused)
+    )
+
+
+def display_request_cost(charges: tuple[RequestCharge, ...]) -> None:
+    known_costs = [charge.cost for charge in charges if charge.cost is not None]
+    total = sum((cost.total_usd for cost in known_costs), Decimal(0))
+    unknown = any(charge.cost is None and not charge.reused for charge in charges)
+    amount = f"${total:.6f}" if total == 0 or total >= Decimal("0.000001") else "<$0.000001"
+    st.metric("Estimated request cost (USD)", "Unavailable" if unknown else amount)
+    if unknown:
+        if known_costs:
+            st.caption(f"Known subtotal {amount}")
+        st.caption("At least one step has no estimate. Check AWS billing for the final charge.")
+    for charge in charges:
+        if charge.reused:
+            stage_amount = "$0.00000000 · Reused project brief"
+        elif charge.cost is None:
+            stage_amount = "Unavailable"
+        else:
+            stage_amount = f"${charge.cost.total_usd:.8f}"
+        st.text(f"{charge.stage} · {charge.model_name} · {stage_amount}")
+    if known_costs:
+        with st.expander("Cost breakdown"):
+            for charge in charges:
+                cost = charge.cost
+                if cost is not None:
+                    st.text(f"{charge.stage} input ${cost.input_usd:.8f} ({cost.input_tokens:,} tokens) · "
+                            f"output ${cost.output_usd:.8f} ({cost.output_tokens:,} tokens)")
+            st.caption("The estimate uses Bedrock rates and includes any billed reasoning tokens. Taxes, discounts, and hosting are excluded.")
+            if any(charge.stage == "Document reading" for charge in charges):
+                st.caption("PDF reading is included in the reader's token cost. Local Word and text extraction has no separate charge.")
 
 
 def clear_selection() -> None:
@@ -56,12 +106,10 @@ def undo_changes() -> None:
 def reset_result() -> None:
     st.session_state.result = None
     st.session_state.result_mode = None
-    st.session_state.generation_failed = False
     st.session_state.pending_result = None
     st.session_state.pending_suggestion = None
     st.session_state.undo_stack = []
-    st.session_state.latest_request_cost = None
-    st.session_state.request_cost_unavailable = False
+    st.session_state.latest_request_charges = ()
     st.session_state.has_edit_requests = False
     st.session_state.editor_identity = None
     st.session_state.edit_scope = "selected"
@@ -73,10 +121,14 @@ def clear_workspace() -> None:
     reset_result()
     st.session_state.prompt = ""
     st.session_state.selected_model = "sonnet-5.5"
+    st.session_state.reader_model = "nova-lite"
+    st.session_state.upload_version += 1
+    st.session_state.cached_document_brief = None
     st.session_state.device = "Personalize"
 
 
 def propose_edit(source_html, selection, instruction, model, *, scope, suggestion_label=None) -> None:
+    st.session_state.latest_request_charges = ()
     try:
         st.session_state.has_edit_requests = True
         with st.spinner("Preparing proposed changes…"):
@@ -84,13 +136,11 @@ def propose_edit(source_html, selection, instruction, model, *, scope, suggestio
         st.session_state.pending_result = changed
         st.session_state.pending_kind = "model"
         st.session_state.pending_suggestion = suggestion_label
-        st.session_state.latest_request_cost = changed.cost
-        st.session_state.request_cost_unavailable = changed.cost is None
+        add_charge("Mockup edit", MODEL_NAMES[model], changed.cost)
         st.session_state.reset_selection_next = True
         st.rerun()
     except ApiError as exc:
-        st.session_state.request_cost_unavailable = True
-        st.session_state.latest_request_cost = None
+        add_charge("Mockup edit", MODEL_NAMES[model], exc.cost)
         st.error(str(exc))
 
 
@@ -116,15 +166,15 @@ div[data-testid="stTextArea"] textarea { line-height: 1.65; }
 st.session_state.setdefault("result", None)
 st.session_state.setdefault("result_mode", None)
 st.session_state.setdefault("prompt", "")
-st.session_state.setdefault("generation_failed", False)
 st.session_state.setdefault("pending_result", None)
 st.session_state.setdefault("pending_suggestion", None)
 st.session_state.setdefault("undo_stack", [])
 st.session_state.setdefault("selection", None)
 st.session_state.setdefault("selecting", False)
 st.session_state.setdefault("edit_scope", "selected")
-st.session_state.setdefault("latest_request_cost", st.session_state.result.cost if st.session_state.result else None)
-st.session_state.setdefault("request_cost_unavailable", st.session_state.generation_failed)
+st.session_state.setdefault("latest_request_charges", ())
+st.session_state.setdefault("upload_version", 0)
+st.session_state.setdefault("cached_document_brief", None)
 st.session_state.setdefault("has_edit_requests", False)
 st.session_state.setdefault("pending_kind", None)
 st.session_state.setdefault("color_changes", [])
@@ -149,9 +199,20 @@ prompt_column, preview_column = st.columns([1, 1.8], gap="large")
 with prompt_column:
     st.subheader("01 / Describe")
     st.caption("A good brief includes the page, its content, and a visual style.")
+    uploads, reader_model = [], "nova-lite"
+    if mode == "Backend API":
+        with st.expander("Project documents (optional)"):
+            uploads = st.file_uploader(
+                "Upload project documents", type=DOCUMENT_FORMATS, accept_multiple_files=True,
+                max_upload_size=4, key=f"project_documents_{st.session_state.upload_version}",
+            )
+            st.caption("Up to 5 files totaling 4 MiB. Use PDF for diagrams or scanned pages.")
+            if uploads:
+                reader_model = st.selectbox("Document reader", list(READER_NAMES), format_func=READER_NAMES.get,
+                                            key="reader_model")
     with st.form("mockup_prompt", clear_on_submit=False):
         selected_model = st.selectbox(
-            "Model",
+            "Mockup model",
             list(MODEL_NAMES),
             format_func=lambda key: MODEL_NAMES[key] + (" — Recommended" if key == "sonnet-5.5" else ""),
             key="selected_model",
@@ -179,22 +240,41 @@ with prompt_column:
         st.caption("Demo always shows the same example, regardless of your prompt.")
 
     if submitted:
-        request_started = False
+        stage = None
         try:
             cleaned = validate_prompt(prompt)
+            if len(uploads) > MAX_DOCUMENTS or sum(file.size for file in uploads) > MAX_DOCUMENT_BYTES:
+                raise ApiError("Upload up to 5 project documents totaling 4 MiB or less.")
+            files = [(PurePath(file.name).suffix.lower().removeprefix("."), file.getvalue()) for file in uploads]
             reset_result()
-            request_started = mode == "Backend API"
-            with st.spinner("Loading example…" if mode == "Demo" else "Creating your mockup…"):
-                result = demo_mockup() if mode == "Demo" else generate_mockup(cleaned, selected_model)
+            brief = None
+            if files:
+                cache_key = (reader_model, tuple((kind, sha256(data).digest()) for kind, data in files))
+                cached = st.session_state.cached_document_brief
+                stage = ("Document reading", READER_NAMES[reader_model])
+                if cached is not None and cached[0] == cache_key:
+                    brief = cached[1]
+                    add_charge(*stage, None, reused=True)
+                else:
+                    with st.spinner("Reading project documents…"):
+                        reading = read_documents(files, reader_model)
+                    brief = reading.brief
+                    st.session_state.cached_document_brief = (cache_key, brief)
+                    add_charge(*stage, reading.cost)
+            if mode == "Demo":
+                with st.spinner("Loading example…"):
+                    result = demo_mockup()
+            else:
+                stage = ("Mockup generation", MODEL_NAMES[selected_model])
+                with st.spinner("Creating your mockup…"):
+                    result = generate_mockup(cleaned, selected_model, document_brief=brief)
+                add_charge(*stage, result.cost)
             st.session_state.result = result
             st.session_state.result_mode = mode
-            st.session_state.latest_request_cost = result.cost
-            st.session_state.request_cost_unavailable = mode == "Backend API" and result.cost is None
             st.session_state.edit_model = result.model if result.model in MODEL_NAMES else "sonnet-5.5"
         except ApiError as exc:
-            if request_started:
-                st.session_state.generation_failed = True
-                st.session_state.request_cost_unavailable = True
+            if stage is not None and not exc.no_charge:
+                add_charge(*stage, exc.cost)
             st.error(str(exc))
 
 with preview_column:
@@ -312,22 +392,10 @@ with preview_column:
                     propose_edit(accepted.html, None, suggestion.instruction, suggestion_model,
                                  scope="whole", suggestion_label=suggestion.label)
 
-    if st.session_state.latest_request_cost is not None and not st.session_state.request_cost_unavailable:
-        cost = st.session_state.latest_request_cost
-        amount = f"${cost.total_usd:.6f}" if cost.total_usd == 0 or cost.total_usd >= Decimal("0.000001") else "<$0.000001"
-        st.metric("Estimated request cost (USD)", amount)
-        st.caption(f"{cost.input_tokens:,} input tokens · {cost.output_tokens:,} output tokens (including reasoning)")
-        with st.expander("Cost breakdown"):
-            st.write(f"Input: ${cost.input_usd:.8f} · Output: ${cost.output_usd:.8f}")
-            st.caption("Estimate from standard model rates and routing. Taxes, discounts, hosting, and unsuccessful requests are excluded; your AWS bill may differ.")
-    elif st.session_state.request_cost_unavailable:
-        st.metric("Estimated request cost (USD)", "Unavailable")
-        st.caption("An estimate could not be calculated from this response. This does not indicate that the request was free.")
-    else:
-        st.metric("Estimated request cost (USD)", "$0.000000")
-    if st.session_state.has_edit_requests:
-        st.caption("Cost is for the latest generation/edit request. Accept and Undo do not make another request or reverse AWS charges.")
-
 if st.session_state.result is not None and st.session_state.result_mode == "Backend API" and st.session_state.get("device") == "Personalize" and st.session_state.edit_scope == "selected" and not model_proposal:
     with prompt_column:
         render_local_controls(accept_changes, undo_changes)
+
+display_request_cost(st.session_state.latest_request_charges)
+if st.session_state.has_edit_requests:
+    st.caption("The estimate is for the latest request. Accept and Undo leave its cost as shown.")

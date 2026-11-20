@@ -9,8 +9,9 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from backend.config import ConfigurationError
+from backend.documents import DocumentUpload, MAX_BRIEF_CHARS, MAX_FILES
 from backend.generator import GenerationError, MockupGenerator, get_generator, parse_document
-from backend.models import MODELS, ModelKey
+from backend.models import DOCUMENT_READERS, MODELS, ModelKey, ReaderKey
 
 
 app = FastAPI(title="Mockup Studio API", version="1.0.0")
@@ -20,11 +21,18 @@ class MockupRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     prompt: str = Field(min_length=1, max_length=8000, strict=True)
     model: ModelKey = "sonnet-5.5"
+    document_brief: str | None = Field(default=None, min_length=1, max_length=MAX_BRIEF_CHARS, strict=True)
 
-    @field_validator("prompt", mode="before")
+    @field_validator("prompt", "document_brief", mode="before")
     @classmethod
     def trim_prompt(cls, value):
         return value.strip() if isinstance(value, str) else value
+
+
+class DocumentBriefRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    model: ReaderKey
+    documents: list[DocumentUpload] = Field(min_length=1, max_length=MAX_FILES)
 
 
 class SelectedElement(BaseModel):
@@ -75,6 +83,13 @@ class CostEstimate(BaseModel):
     rates_as_of: str
 
 
+class DocumentBriefResponse(BaseModel):
+    model: ReaderKey
+    brief: str
+    usage: dict[str, int]
+    cost: CostEstimate | None = None
+
+
 class ImprovementSuggestion(BaseModel):
     model_config = ConfigDict(extra="forbid")
     label: str = Field(min_length=1, max_length=80, strict=True)
@@ -98,7 +113,10 @@ class MockupResponse(BaseModel):
 
 @app.exception_handler(GenerationError)
 async def generation_error_handler(request, error):
-    return JSONResponse(status_code=error.status, content={"error": {"code": error.code, "message": error.message}})
+    return JSONResponse(status_code=error.status, content={
+        "error": {"code": error.code, "message": error.message},
+        **error.billing,
+    })
 
 
 @app.exception_handler(ConfigurationError)
@@ -108,6 +126,11 @@ async def configuration_error_handler(request, error):
 
 @app.exception_handler(RequestValidationError)
 async def validation_error_handler(request, error):
+    if request.url.path == "/api/mockups/document-brief":
+        return JSONResponse(status_code=422, content={"error": {
+            "code": "invalid_documents",
+            "message": "Choose a supported reader and upload up to 5 PDF, DOCX or TXT files totaling 4 MiB or less.",
+        }})
     if request.url.path == "/api/mockups/edits":
         return JSONResponse(status_code=422, content={"error": {"code": "invalid_request", "message": "Provide complete HTML, a supported model and an instruction of 1–4,000 characters. Selected-part edits require a selection; whole-mockup edits must omit it."}})
     return JSONResponse(status_code=422, content={"error": {"code": "invalid_request", "message": "Provide a prompt of 1–8,000 characters and a supported model."}})
@@ -124,12 +147,21 @@ def models():
     return {"default": "sonnet-5.5", "models": [
         {"id": spec.key, "name": spec.name, "global_routing": spec.global_only}
         for spec in MODELS.values()
+    ], "document_readers": [
+        {"id": spec.key, "name": spec.name} for spec in DOCUMENT_READERS.values()
     ]}
 
 
 @app.post("/api/mockups", response_model=MockupResponse)
 def mockup(body: MockupRequest, generator: Annotated[MockupGenerator, Depends(get_generator)]):
+    if body.document_brief is not None:
+        return generator.generate(body.prompt, body.model, document_brief=body.document_brief)
     return generator.generate(body.prompt, body.model)
+
+
+@app.post("/api/mockups/document-brief", response_model=DocumentBriefResponse)
+def document_brief(body: DocumentBriefRequest, generator: Annotated[MockupGenerator, Depends(get_generator)]):
+    return generator.read_documents(body.documents, body.model)
 
 
 @app.post("/api/mockups/edits", response_model=MockupResponse)

@@ -2,7 +2,8 @@
 
 Describe a website or mobile app, choose a Claude model, and preview/download
 the generated HTML/CSS/JavaScript prototype. An independent Streamlit frontend communicates
-with a FastAPI backend over HTTP. The backend calls Claude through AWS Bedrock.
+with a FastAPI backend over HTTP. The backend uses AWS Bedrock to read optional
+project documents and generate the mockup.
 
 ## Start both services
 
@@ -12,7 +13,7 @@ Keep your existing `aws_credentials.json` at the repository root, then run:
 docker compose up --build
 ```
 
-- [UI](http://localhost:8503)
+- [UI](http://localhost:8501)
 - [API documentation](http://localhost:8001/docs)
 - [API health](http://localhost:8001/health)
 
@@ -27,11 +28,19 @@ either image or sent to the frontend.
 ## Generate a mockup
 
 1. Choose **Sonnet 5.5** (default), **Opus 5.5**, **Haiku 5.5**, or **Fable 5.2**.
-2. Enter your design brief, in your preferred language, and click **Generate mockup**.
-3. Inspect the **Personalize** or **Mobile** preview, view the HTML source, or download HTML.
-4. Read the estimated request cost below the result. Use **Clear everything**
-   to empty the prompt, remove the result, reset the model/preview defaults,
-   and return the displayed cost to zero before a new request.
+2. Optionally open **Project documents**, upload up to five PDF, DOCX, or
+   UTF-8 TXT files totaling 4 MiB, and choose **Amazon Nova Lite** or
+   **Claude Haiku 5.5** as the document reader. Use PDF for scans and diagrams.
+3. Enter your design brief and click **Generate mockup**. If you uploaded
+   files, the chosen reader extracts a project brief first. The mockup model
+   uses it alongside your prompt and the Sinergia template.
+4. Inspect the **Personalize** or **Mobile** preview, view the HTML source, or download HTML.
+5. Check the estimated total and individual reading and generation costs at
+   the bottom. The session reuses the last brief when the files and reader
+   match, with zero additional cost for reading.
+
+**Clear everything** clears the prompt, uploads, cached brief, result and cost,
+and restores the model and preview defaults.
 
 The result names the model that generated it. The selected model is never
 silently substituted. The current result, one edit proposal, and up to ten
@@ -252,7 +261,7 @@ Optionally copy `.env.example` to `.env`. Docker Compose reads it automatically.
 | --- | --- |
 | `UI_MODE` | `api` |
 | `MOCKUP_BACKEND_PORT` | `8001` |
-| `MOCKUP_FRONTEND_PORT` | `8503` |
+| `MOCKUP_FRONTEND_PORT` | `8501` |
 | `BACKEND_URL` in Docker | `http://backend:8000` |
 | `BACKEND_TIMEOUT_SECONDS` | `330` |
 | `BEDROCK_TIMEOUT_SECONDS` | `300` |

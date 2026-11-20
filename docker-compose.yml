@@ -23,6 +23,8 @@ services:
       BEDROCK_OPUS_PROFILE_ID: ${BEDROCK_OPUS_PROFILE_ID:-}
       BEDROCK_HAIKU_REGION: ${BEDROCK_HAIKU_REGION:-}
       BEDROCK_HAIKU_PROFILE_ID: ${BEDROCK_HAIKU_PROFILE_ID:-}
+      BEDROCK_NOVA_REGION: ${BEDROCK_NOVA_REGION:-}
+      BEDROCK_NOVA_PROFILE_ID: ${BEDROCK_NOVA_PROFILE_ID:-}
       BEDROCK_FABLE_REGION: ${BEDROCK_FABLE_REGION:-}
       BEDROCK_FABLE_PROFILE_ID: ${BEDROCK_FABLE_PROFILE_ID:-}
     restart: unless-stopped
@@ -30,7 +32,7 @@ services:
     build:
       context: ./frontend
     ports:
-      - "127.0.0.1:${MOCKUP_FRONTEND_PORT:-8503}:8501"
+      - "127.0.0.1:${MOCKUP_FRONTEND_PORT:-8501}:8501"
     environment:
       UI_MODE: ${UI_MODE:-api}
       BACKEND_URL: ${BACKEND_URL:-http://backend:8000}

@@ -1,9 +1,9 @@
 ﻿# Mockup Studio backend
 
-FastAPI accepts a single design brief and a model choice, calls AWS Bedrock
-Converse once, and returns a complete HTML/CSS/JavaScript prototype. The UI previews and
-downloads that document. There is no chat history, database, or generated-file
-storage in the application.
+FastAPI uses AWS Bedrock Converse to return a complete HTML/CSS/JavaScript
+prototype. An optional first call reads project documents and produces a
+design brief. The UI previews and downloads the generated prototype. The
+application keeps no chat history, database, or generated-file storage.
 
 New mockups use `template/index.html`, `template/css/styles.css`, and
 `template/js/app.js` as the design reference. The backend sends these files with
@@ -35,8 +35,9 @@ regeneration; this change does not automatically implement missing event handler
 ## Endpoints
 
 - `GET /health`: HTTP liveness; no AWS calls and no guarantee of model access.
-- `GET /api/models`: the four allowed model keys and names; no AWS calls.
+- `GET /api/models` lists the mockup models and document readers without an AWS call.
 - `POST /api/mockups`: generate with the selected model.
+- `POST /api/mockups/document-brief` extracts project requirements with the selected document reader.
 - `POST /api/mockups/edits`: propose a selected-part or whole-mockup edit using the selected model.
 - `GET /docs`: interactive OpenAPI documentation.
 
@@ -50,7 +51,9 @@ Request:
 ```
 
 The prompt is trimmed and must contain 1-8,000 characters. Model defaults to
-`sonnet-5.5`; unknown models and extra request fields receive HTTP 422.
+`sonnet-5.5`. Unknown models and extra request fields receive HTTP 422.
+The optional `document_brief` accepts 1–24,000 characters from the reader.
+The user's prompt takes precedence over conflicting document requirements.
 
 Successful response:
 
@@ -105,23 +108,43 @@ edit contract, using the visible Edit model and current accepted HTML. It is a
 normal paid model request. Accept/Undo and version-associated fresh suggestions
 are managed by the frontend; there is no automatic update or server-side history.
 
-`backend/pricing.py` maintains the rate snapshot and applies the inference
-profile's routing multiplier (global 1.0, geographic 1.1). Base input/output
+`backend/pricing.py` maintains the rate snapshot and applies the Claude
+inference profile's routing multiplier (global 1.0, geographic 1.1). Base input/output
 rates per million tokens are Sonnet 2/10 USD, Opus 4/20 USD, Haiku 0.10/0.50 USD,
 and Fable 8/40 USD. Haiku's higher tier is applied above 100,000 input tokens.
+Nova Lite uses the source region's rates, including 0.078/0.312 USD per million
+input/output tokens in Frankfurt. Regions outside the rate table show an
+unavailable estimate.
 Refresh the table when published rates change. See
 [model pricing](https://platform.claude.com/docs/en/about-claude/pricing) and
 [AWS Bedrock pricing](https://aws.amazon.com/bedrock/pricing/).
-The estimate excludes taxes, discounts, hosting, and unsuccessful requests;
-it is not a billing total. No additional AWS calls are made to calculate costs.
+The estimate excludes taxes, discounts, and hosting. Errors include usage and
+cost when the provider returned token counts before the error. The UI preserves
+known costs even when a later step's estimate is unavailable.
 
 Errors use `{"error":{"code":"...","message":"..."}}`. Important codes:
 `model_access_denied`, `retention_required`, `credentials_invalid`,
 `model_configuration`, `rate_limited`, `generation_timeout`, `output_truncated`,
 `model_refused`, `invalid_output`, `backend_configuration`, `template_unavailable`,
-`service_unavailable`, and `backend_busy`.
+`service_unavailable`, `backend_busy`, `invalid_documents`, and
+`document_read_failed`.
 Provider error messages and credentials are never returned. The frontend maps
 these codes to fixed, actionable messages.
+
+### Project documents
+
+Send `{"model":"nova-lite","documents":[{"format":"pdf","data":"<base64>"}]}`
+to the document-brief endpoint. The supported readers are `nova-lite` and
+`haiku-5.5`. Upload up to five `pdf`, `docx`, or UTF-8 `txt` files with a
+combined decoded size of 4 MiB. Word and text files have a limit of 100,000
+extracted characters each. The backend sends PDFs as Bedrock document inputs
+and extracts body text locally from Word and text files. Use PDF to preserve
+visual content for the reader. Local extraction has no separate fee.
+
+The endpoint returns `model`, `brief`, `usage`, and `cost`. Use `brief` as
+`document_brief` in the generation request. The Streamlit session can reuse
+its most recent brief for the same files and reader. The mockup generator
+gets the extracted brief.
 
 `service_unavailable` specifically means AWS returned HTTP 503
 (`ServiceUnavailableException`), indicating transient provider demand/capacity.
