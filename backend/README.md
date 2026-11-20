@@ -52,8 +52,12 @@ Request:
 
 The prompt is trimmed and must contain 1-8,000 characters. Model defaults to
 `sonnet-5.5`. Unknown models and extra request fields receive HTTP 422.
-The optional `document_brief` accepts 1–24,000 characters from the reader.
+The optional `document_brief` accepts 1–36,000 characters from the reader.
 The user's prompt takes precedence over conflicting document requirements.
+Both generation and edit requests accept an optional `effort` field.
+Use `low`, `medium`, or `high` to guide adaptive thinking, or
+`adaptive` to use the selected model's default effort. Omitting the field
+uses `BEDROCK_EFFORT`, which defaults to `medium`.
 
 Successful response:
 
@@ -104,7 +108,7 @@ extra inference, retry or hardcoded fallback suggestions are used. The normal
 AWS usage/cost includes all response tokens, including this metadata.
 
 The frontend applies a clicked suggestion through the existing whole-mockup
-edit contract, using the visible Edit model and current accepted HTML. It is a
+edit contract, using the visible Edit model, Edit effort, and current accepted HTML. It is a
 normal paid model request. Accept/Undo and version-associated fresh suggestions
 are managed by the frontend; there is no automatic update or server-side history.
 
@@ -141,10 +145,15 @@ extracted characters each. The backend sends PDFs as Bedrock document inputs
 and extracts body text locally from Word and text files. Use PDF to preserve
 visual content for the reader. Local extraction has no separate fee.
 
+Both readers use a 9,000-token output cap. To enable adaptive thinking for
+Haiku, include `"extended_thinking": true` in the document-brief request.
+The field defaults to `false`. When enabled, reasoning and brief text
+share the output budget. The cost estimate includes all reported output tokens.
+
 The endpoint returns `model`, `brief`, `usage`, and `cost`. Use `brief` as
 `document_brief` in the generation request. The Streamlit session can reuse
-its most recent brief for the same files and reader. The mockup generator
-gets the extracted brief.
+its latest brief for the same files, reader, and thinking setting. The mockup
+generator gets the extracted brief.
 
 `service_unavailable` specifically means AWS returned HTTP 503
 (`ServiceUnavailableException`), indicating transient provider demand/capacity.
@@ -268,8 +277,13 @@ and [AWS retention controls](https://docs.aws.amazon.com/bedrock/latest/userguid
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `BEDROCK_MAX_TOKENS` | `64000` | Output budget, including model reasoning; maximum `64000` |
-| `BEDROCK_TIMEOUT_SECONDS` | `300` | AWS read timeout; maximum `900` |
+| `BEDROCK_TIMEOUT_SECONDS` | `300` | Standard AWS SDK read timeout in seconds, maximum `900` |
 | `BEDROCK_EFFORT` | `medium` | `low`, `medium`, or `high` adaptive effort |
+
+Generation and edits at effective High effort have a minimum SDK read timeout
+of 600 seconds. Adaptive uses the published model default, High for Sonnet 5.5
+and Fable 5.2 and Medium for Opus 5.5 and Haiku 5.5. SDK read timeouts log the
+model, elapsed time, and configured timeout.
 
 Sampling parameters are omitted for compatibility with the four models. There
 are no automatic inference retries. At most two generations run concurrently

@@ -15,13 +15,16 @@ from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError, ReadTimeoutError
 
 from backend.config import ConfigurationError, load_credentials, positive_integer
-from backend.documents import DocumentUpload, MAX_BRIEF_CHARS, READER_PROMPT, document_blocks, read_brief_text
-from backend.models import DOCUMENT_READERS, MODELS, ModelKey, ReaderKey
+from backend.documents import (
+    DocumentUpload, MAX_BRIEF_CHARS, MAX_READER_TOKENS, READER_PROMPT, document_blocks, read_brief_text,
+)
+from backend.models import DOCUMENT_READERS, MODELS, EffortChoice, ModelKey, ReaderKey
 from backend.pricing import estimate_cost
 from backend.suggestions import extract_suggestions
 
 
 logger = logging.getLogger(__name__)
+HIGH_EFFORT_READ_TIMEOUT = 600
 TEMPLATE_DIR = Path(__file__).with_name("template")
 TEMPLATE_FILES = ("index.html", "css/styles.css", "js/app.js")
 SYSTEM_PROMPT = """You are an expert product designer and frontend developer.
@@ -245,32 +248,38 @@ class MockupGenerator:
         self.slots = BoundedSemaphore(2)
 
     @lru_cache(maxsize=8)
-    def runtime(self, region):
+    def runtime(self, region: str, *, read_timeout: int | None = None):
         return boto3.client(
             "bedrock-runtime", region_name=region,
             aws_access_key_id=self.credentials.access_key,
             aws_secret_access_key=self.credentials.secret_key,
             aws_session_token=self.credentials.session_token,
-            config=Config(connect_timeout=5, read_timeout=self.timeout, retries={"total_max_attempts": 1}),
+            config=Config(connect_timeout=5, read_timeout=read_timeout or self.timeout, retries={"total_max_attempts": 1}),
         )
 
-    def generate(self, prompt: str, model: ModelKey, *, document_brief: str | None = None) -> dict:
+    def generate(self, prompt: str, model: ModelKey, *, document_brief: str | None = None,
+                 effort: EffortChoice | None = None) -> dict:
         system = generation_system_prompt()
         if document_brief is not None:
             system += PROJECT_CONTEXT_PROMPT
             prompt = json.dumps({"user_prompt": prompt, "project_document_brief": document_brief},
                                 ensure_ascii=False)
-        return self._complete(system, prompt, model)
+        return self._complete(system, prompt, model, effort)
 
-    def read_documents(self, files: list[DocumentUpload], model: ReaderKey) -> dict:
+    def read_documents(self, files: list[DocumentUpload], model: ReaderKey, *, extended_thinking: bool = False) -> dict:
+        if extended_thinking and model != "haiku-5.5":
+            raise GenerationError("invalid_documents", "Extended thinking is available for Claude Haiku 5.5.", 422)
         try:
             content = document_blocks(files, pdf_citations=model == "haiku-5.5")
         except ValueError as error:
             raise GenerationError("invalid_documents", str(error), 422) from None
         spec = DOCUMENT_READERS[model]
         region, profile = spec.route(self.credentials.region)
-        options = {"additionalModelRequestFields": {"thinking": {"type": "disabled"}}} if model == "haiku-5.5" else {}
-        response = self._converse(model, region, profile, READER_PROMPT, content, 6000, **options)
+        options = {}
+        if model == "haiku-5.5":
+            thinking_type = "adaptive" if extended_thinking else "disabled"
+            options["additionalModelRequestFields"] = {"thinking": {"type": thinking_type}}
+        response = self._converse(model, region, profile, READER_PROMPT, content, MAX_READER_TOKENS, **options)
         billing = response_billing(response, model, profile, region)
         stop = response.get("stopReason")
         brief = read_brief_text(response.get("output", {}).get("message", {}).get("content", []))
@@ -281,7 +290,8 @@ class MockupGenerator:
             raise error
         return {"model": model, "brief": brief, **billing}
 
-    def edit(self, source_html: str, selection: dict | None, instruction: str, model: ModelKey, *, scope: str = "selected") -> dict:
+    def edit(self, source_html: str, selection: dict | None, instruction: str, model: ModelKey, *,
+             scope: str = "selected", effort: EffortChoice | None = None) -> dict:
         if scope not in {"selected", "whole"} or (scope == "selected") != (selection is not None):
             raise GenerationError("invalid_request", "Choose a valid edit scope and matching selection.", 422)
         parse_document(source_html)
@@ -292,14 +302,16 @@ class MockupGenerator:
             context["selection"] = selection
         message = json.dumps(context, ensure_ascii=False)
         scope_prompt = WHOLE_EDIT_PROMPT if scope == "whole" else SELECTED_EDIT_PROMPT
-        return self._complete(SYSTEM_PROMPT + EDIT_PROMPT + scope_prompt, message, model)
+        return self._complete(SYSTEM_PROMPT + EDIT_PROMPT + scope_prompt, message, model, effort)
 
     def _converse(self, model: str, region: str, profile: str, system: str, content: list[dict],
-                  max_tokens: int, **options) -> dict:
+                  max_tokens: int, *, read_timeout: int | None = None, **options) -> dict:
         if not self.slots.acquire(blocking=False):
             raise GenerationError("backend_busy", "Two generations are already running. Try again shortly.", 429)
+        started = monotonic()
         try:
-            return self.runtime(region).converse(
+            client = self.runtime(region) if read_timeout is None else self.runtime(region, read_timeout=read_timeout)
+            return client.converse(
                 modelId=profile,
                 system=[{"text": system}],
                 messages=[{"role": "user", "content": content}],
@@ -310,22 +322,27 @@ class MockupGenerator:
             logger.warning("Bedrock error %s for %s", error.response.get("Error", {}).get("Code", "Unknown"), model)
             raise provider_error(error) from None
         except ReadTimeoutError:
+            logger.warning("Bedrock SDK read timeout for %s after %.1fs (read_timeout=%ds)",
+                           model, monotonic() - started, read_timeout or self.timeout)
             raise GenerationError("generation_timeout", "The model request timed out.", 504) from None
         except BotoCoreError:
             raise GenerationError("provider_unavailable", "Could not connect to AWS. Check the backend connection and configuration.", 503) from None
         finally:
             self.slots.release()
 
-    def _complete(self, system: str, prompt: str, model: ModelKey) -> dict:
+    def _complete(self, system: str, prompt: str, model: ModelKey, effort: EffortChoice | None) -> dict:
         spec = MODELS[model]
         region, profile = spec.route(self.credentials.region)
+        request_fields = {"thinking": {"type": "adaptive"}}
+        effective_effort = spec.default_effort if effort == "adaptive" else effort or self.effort
+        if effort != "adaptive":
+            request_fields["output_config"] = {"effort": effective_effort}
+        read_timeout = max(self.timeout, HIGH_EFFORT_READ_TIMEOUT) if effective_effort == "high" else None
         started = monotonic()
         response = self._converse(
             model, region, profile, system, [{"text": prompt}], self.max_tokens,
-            additionalModelRequestFields={
-                "thinking": {"type": "adaptive"},
-                "output_config": {"effort": self.effort},
-            },
+            read_timeout=read_timeout,
+            additionalModelRequestFields=request_fields,
         )
         billing = response_billing(response, model, profile, region)
         try:

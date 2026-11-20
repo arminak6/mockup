@@ -9,7 +9,7 @@ from pathlib import PurePath
 import streamlit as st
 
 from frontend.api_client import (
-    ApiError, CostEstimate, DOCUMENT_FORMATS, MAX_DOCUMENT_BYTES, MAX_DOCUMENTS, MAX_PROMPT_CHARS,
+    ApiError, CostEstimate, DOCUMENT_FORMATS, EFFORT_NAMES, MAX_DOCUMENT_BYTES, MAX_DOCUMENTS, MAX_PROMPT_CHARS,
     MODEL_NAMES, READER_NAMES, edit_mockup, generate_mockup, read_documents, valid_selection, validate_prompt,
 )
 from frontend.demo import demo_mockup
@@ -113,6 +113,7 @@ def reset_result() -> None:
     st.session_state.has_edit_requests = False
     st.session_state.editor_identity = None
     st.session_state.edit_scope = "selected"
+    st.session_state.edit_effort = "default"
     reset_local_changes()
     clear_selection()
 
@@ -121,18 +122,20 @@ def clear_workspace() -> None:
     reset_result()
     st.session_state.prompt = ""
     st.session_state.selected_model = "sonnet-5.5"
+    st.session_state.generation_effort = "default"
     st.session_state.reader_model = "nova-lite"
+    st.session_state.reader_thinking = False
     st.session_state.upload_version += 1
     st.session_state.cached_document_brief = None
     st.session_state.device = "Personalize"
 
 
-def propose_edit(source_html, selection, instruction, model, *, scope, suggestion_label=None) -> None:
+def propose_edit(source_html, selection, instruction, model, *, scope, effort, suggestion_label=None) -> None:
     st.session_state.latest_request_charges = ()
     try:
         st.session_state.has_edit_requests = True
         with st.spinner("Preparing proposed changes…"):
-            changed = edit_mockup(source_html, selection, instruction, model, scope=scope)
+            changed = edit_mockup(source_html, selection, instruction, model, scope=scope, effort=effort)
         st.session_state.pending_result = changed
         st.session_state.pending_kind = "model"
         st.session_state.pending_suggestion = suggestion_label
@@ -199,7 +202,7 @@ prompt_column, preview_column = st.columns([1, 1.8], gap="large")
 with prompt_column:
     st.subheader("01 / Describe")
     st.caption("A good brief includes the page, its content, and a visual style.")
-    uploads, reader_model = [], "nova-lite"
+    uploads, reader_model, reader_thinking = [], "nova-lite", False
     if mode == "Backend API":
         with st.expander("Project documents (optional)"):
             uploads = st.file_uploader(
@@ -210,6 +213,11 @@ with prompt_column:
             if uploads:
                 reader_model = st.selectbox("Document reader", list(READER_NAMES), format_func=READER_NAMES.get,
                                             key="reader_model")
+                if reader_model == "haiku-5.5":
+                    reader_thinking = st.toggle(
+                        "Extended thinking", key="reader_thinking",
+                        help="Lets Haiku spend some of its 9,000-token output budget on reasoning. It may take longer and cost more.",
+                    )
     with st.form("mockup_prompt", clear_on_submit=False):
         selected_model = st.selectbox(
             "Mockup model",
@@ -218,7 +226,12 @@ with prompt_column:
             key="selected_model",
             disabled=mode == "Demo",
         )
+        generation_effort = "default"
         if mode != "Demo":
+            generation_effort = st.selectbox(
+                "Generation effort", list(EFFORT_NAMES), format_func=EFFORT_NAMES.get, key="generation_effort",
+                help="App default uses the server's configured effort. Adaptive uses the selected model's default effort.",
+            )
             st.caption("Fable uses global routing and requires AWS review with up to 30-day retention.")
         prompt = st.text_area(
             "What would you like to create?",
@@ -249,7 +262,7 @@ with prompt_column:
             reset_result()
             brief = None
             if files:
-                cache_key = (reader_model, tuple((kind, sha256(data).digest()) for kind, data in files))
+                cache_key = (reader_model, reader_thinking, tuple((kind, sha256(data).digest()) for kind, data in files))
                 cached = st.session_state.cached_document_brief
                 stage = ("Document reading", READER_NAMES[reader_model])
                 if cached is not None and cached[0] == cache_key:
@@ -257,7 +270,7 @@ with prompt_column:
                     add_charge(*stage, None, reused=True)
                 else:
                     with st.spinner("Reading project documents…"):
-                        reading = read_documents(files, reader_model)
+                        reading = read_documents(files, reader_model, extended_thinking=reader_thinking)
                     brief = reading.brief
                     st.session_state.cached_document_brief = (cache_key, brief)
                     add_charge(*stage, reading.cost)
@@ -267,7 +280,7 @@ with prompt_column:
             else:
                 stage = ("Mockup generation", MODEL_NAMES[selected_model])
                 with st.spinner("Creating your mockup…"):
-                    result = generate_mockup(cleaned, selected_model, document_brief=brief)
+                    result = generate_mockup(cleaned, selected_model, document_brief=brief, effort=generation_effort)
                 add_charge(*stage, result.cost)
             st.session_state.result = result
             st.session_state.result_mode = mode
@@ -320,10 +333,14 @@ with preview_column:
             st.radio("Edit scope", ["selected", "whole"], horizontal=True, key="edit_scope",
                      format_func=lambda value: "Edit whole mockup" if value == "whole" else "Edit selected part",
                      on_change=change_edit_scope, disabled=proposal is not None)
-            # Suggestions share this selector. Keep it outside the buffered
-            # instruction form so a suggestion click uses the visible choice.
-            edit_model = st.selectbox("Edit model", list(MODEL_NAMES), key="edit_model",
-                                      format_func=lambda key: MODEL_NAMES[key], disabled=proposal is not None)
+            # Suggestions use the visible model and effort outside the buffered instruction form.
+            model_column, effort_column = st.columns(2)
+            edit_model = model_column.selectbox("Edit model", list(MODEL_NAMES), key="edit_model",
+                                               format_func=MODEL_NAMES.get, disabled=proposal is not None)
+            edit_effort = effort_column.selectbox(
+                "Edit effort", list(EFFORT_NAMES), format_func=EFFORT_NAMES.get, key="edit_effort",
+                disabled=proposal is not None, help="Applies to manual edits and suggested improvements.",
+            )
         whole_edit = st.session_state.edit_scope == "whole"
         if can_edit and device == "Personalize":
             st.toggle("Select and edit", key="selecting", disabled=model_proposal or whole_edit)
@@ -378,19 +395,19 @@ with preview_column:
             if edit_submitted and not instruction.strip():
                 st.error("Describe the change before requesting a proposal.")
             elif edit_submitted:
-                propose_edit(accepted.html, selection, instruction, edit_model, scope=st.session_state.edit_scope)
+                propose_edit(accepted.html, selection, instruction, edit_model,
+                             scope=st.session_state.edit_scope, effort=edit_effort)
 
         if can_edit and result.suggestions:
             st.subheader("Suggested improvements")
-            suggestion_model = st.session_state.get("edit_model", accepted.model)
-            st.caption(f"Optional ideas from this AI result. Each click proposes an edit using {MODEL_NAMES[suggestion_model]} and has the usual model cost.")
+            st.caption(f"Optional ideas from this AI result. Each click proposes an edit using {MODEL_NAMES[edit_model]} and has the usual model cost.")
             if proposal is not None:
                 st.caption("Accept or undo the current proposal before applying another suggestion.")
             for index, suggestion in enumerate(result.suggestions):
                 if st.button(suggestion.label, key=f"suggestion_{index}", help=suggestion.instruction,
                              disabled=proposal is not None, width="stretch"):
-                    propose_edit(accepted.html, None, suggestion.instruction, suggestion_model,
-                                 scope="whole", suggestion_label=suggestion.label)
+                    propose_edit(accepted.html, None, suggestion.instruction, edit_model,
+                                 scope="whole", effort=edit_effort, suggestion_label=suggestion.label)
 
 if st.session_state.result is not None and st.session_state.result_mode == "Backend API" and st.session_state.get("device") == "Personalize" and st.session_state.edit_scope == "selected" and not model_proposal:
     with prompt_column:

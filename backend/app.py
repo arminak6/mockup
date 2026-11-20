@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from backend.config import ConfigurationError
 from backend.documents import DocumentUpload, MAX_BRIEF_CHARS, MAX_FILES
 from backend.generator import GenerationError, MockupGenerator, get_generator, parse_document
-from backend.models import DOCUMENT_READERS, MODELS, ModelKey, ReaderKey
+from backend.models import DOCUMENT_READERS, MODELS, EffortChoice, ModelKey, ReaderKey
 
 
 app = FastAPI(title="Mockup Studio API", version="1.0.0")
@@ -21,6 +21,7 @@ class MockupRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     prompt: str = Field(min_length=1, max_length=8000, strict=True)
     model: ModelKey = "sonnet-5.5"
+    effort: EffortChoice | None = None
     document_brief: str | None = Field(default=None, min_length=1, max_length=MAX_BRIEF_CHARS, strict=True)
 
     @field_validator("prompt", "document_brief", mode="before")
@@ -33,6 +34,7 @@ class DocumentBriefRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     model: ReaderKey
     documents: list[DocumentUpload] = Field(min_length=1, max_length=MAX_FILES)
+    extended_thinking: bool = Field(default=False, strict=True)
 
 
 class SelectedElement(BaseModel):
@@ -50,6 +52,7 @@ class MockupEditRequest(BaseModel):
     selection: SelectedElement | None = None
     instruction: str = Field(min_length=1, max_length=4000, strict=True)
     model: ModelKey = "sonnet-5.5"
+    effort: EffortChoice | None = None
 
     @model_validator(mode="after")
     def selection_matches_scope(self):
@@ -154,18 +157,18 @@ def models():
 
 @app.post("/api/mockups", response_model=MockupResponse)
 def mockup(body: MockupRequest, generator: Annotated[MockupGenerator, Depends(get_generator)]):
-    if body.document_brief is not None:
-        return generator.generate(body.prompt, body.model, document_brief=body.document_brief)
-    return generator.generate(body.prompt, body.model)
+    options = body.model_dump(include={"document_brief", "effort"}, exclude_none=True)
+    return generator.generate(body.prompt, body.model, **options)
 
 
 @app.post("/api/mockups/document-brief", response_model=DocumentBriefResponse)
 def document_brief(body: DocumentBriefRequest, generator: Annotated[MockupGenerator, Depends(get_generator)]):
-    return generator.read_documents(body.documents, body.model)
+    return generator.read_documents(body.documents, body.model, extended_thinking=body.extended_thinking)
 
 
 @app.post("/api/mockups/edits", response_model=MockupResponse)
 def edit_mockup(body: MockupEditRequest, generator: Annotated[MockupGenerator, Depends(get_generator)]):
+    options = body.model_dump(include={"effort"}, exclude_none=True)
     if body.scope == "whole":
-        return generator.edit(body.source_html, None, body.instruction, body.model, scope="whole")
-    return generator.edit(body.source_html, body.selection.model_dump(), body.instruction, body.model)
+        return generator.edit(body.source_html, None, body.instruction, body.model, scope="whole", **options)
+    return generator.edit(body.source_html, body.selection.model_dump(), body.instruction, body.model, **options)

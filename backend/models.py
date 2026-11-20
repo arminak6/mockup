@@ -10,6 +10,7 @@ from backend.config import ConfigurationError
 
 ModelKey = Literal["sonnet-5.5", "opus-5.5", "haiku-5.5", "fable-5.2"]
 ReaderKey = Literal["nova-lite", "haiku-5.5"]
+EffortChoice = Literal["adaptive", "low", "medium", "high"]
 
 
 @dataclass(frozen=True)
@@ -19,6 +20,7 @@ class ModelSpec:
     foundation_id: str
     global_only: bool = False
     profile_scopes: tuple[str, ...] = ("eu", "us", "global", "au", "jp", "ca")
+    default_effort: Literal["medium", "high"] = "medium"
 
     def route(self, default_region: str) -> tuple[str, str]:
         variable = self.key.split("-")[0].upper()
@@ -43,10 +45,10 @@ class ModelSpec:
 
 MODELS = {
     spec.key: spec for spec in (
-        ModelSpec("sonnet-5.5", "Claude Sonnet 5.5", "anthropic.claude-sonnet-5-5"),
+        ModelSpec("sonnet-5.5", "Claude Sonnet 5.5", "anthropic.claude-sonnet-5-5", default_effort="high"),
         ModelSpec("opus-5.5", "Claude Opus 5.5", "anthropic.claude-opus-5-5"),
         ModelSpec("haiku-5.5", "Claude Haiku 5.5", "anthropic.claude-haiku-5-5"),
-        ModelSpec("fable-5.2", "Claude Fable 5.2", "anthropic.claude-fable-5-2", global_only=True),
+        ModelSpec("fable-5.2", "Claude Fable 5.2", "anthropic.claude-fable-5-2", global_only=True, default_effort="high"),
     )
 }
 

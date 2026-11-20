@@ -15,9 +15,10 @@ from urllib.request import Request, urlopen
 
 MAX_PROMPT_CHARS = 8_000
 MAX_RESPONSE_BYTES = 5 * 1024 * 1024
+HIGH_EFFORT_HTTP_TIMEOUT = 630
 MAX_DOCUMENT_BYTES = 4 * 1024 * 1024
 MAX_DOCUMENTS = 5
-MAX_BRIEF_CHARS = 24_000
+MAX_BRIEF_CHARS = 36_000
 DOCUMENT_FORMATS = ("pdf", "docx", "txt")
 READER_NAMES = {"nova-lite": "Amazon Nova Lite", "haiku-5.5": "Claude Haiku 5.5"}
 MODEL_NAMES = {
@@ -25,6 +26,13 @@ MODEL_NAMES = {
     "opus-5.5": "Opus 5.5",
     "haiku-5.5": "Haiku 5.5",
     "fable-5.2": "Fable 5.2",
+}
+EFFORT_NAMES = {
+    "default": "App default",
+    "adaptive": "Adaptive (model default)",
+    "low": "Low",
+    "medium": "Medium",
+    "high": "High",
 }
 ERROR_MESSAGES = {
     "model_access_denied": "This model is not accessible in AWS. Check model activation, Marketplace permissions, and inference-profile access.",
@@ -34,7 +42,7 @@ ERROR_MESSAGES = {
     "template_unavailable": "The backend couldn't load the Sinergia template. Check the files in backend/template.",
     "model_configuration": "AWS rejected this model's configuration. Check its region, profile, and access prerequisites.",
     "rate_limited": "AWS throttled this model or its quota was exceeded. Wait, then try again.",
-    "generation_timeout": "Generation timed out. Try again with a simpler brief.",
+    "generation_timeout": "The model request timed out while waiting for Bedrock.",
     "output_truncated": "The model exhausted its token budget (reasoning plus HTML) before finishing. Ask for a more compact prototype with fewer sample items, or choose another model.",
     "model_refused": "The model could not generate this mockup. Try revising your brief.",
     "invalid_output": "The model did not return a complete HTML mockup. Please try again.",
@@ -138,19 +146,23 @@ def validate_prompt(prompt: str) -> str:
     return cleaned
 
 
-def generate_mockup(prompt: str, model: str = "sonnet-5.5", *, document_brief: str | None = None) -> MockupResult:
+def generate_mockup(prompt: str, model: str = "sonnet-5.5", *, document_brief: str | None = None,
+                    effort: str = "default") -> MockupResult:
     """Make exactly one request using configuration from the server environment."""
     body = {"prompt": validate_prompt(prompt), "model": model}
     if document_brief is not None:
         body["document_brief"] = document_brief
-    return _request_mockup("/api/mockups", body, model)
+    return _request_mockup("/api/mockups", body, model, effort=effort)
 
 
-def read_documents(files: list[tuple[str, bytes]], model: str) -> DocumentBrief:
+def read_documents(files: list[tuple[str, bytes]], model: str, *, extended_thinking: bool = False) -> DocumentBrief:
     if model not in READER_NAMES:
         raise ApiError("Choose one of the supported document readers.")
     documents = [{"format": extension, "data": b64encode(data).decode("ascii")} for extension, data in files]
-    payload = _request("/api/mockups/document-brief", {"model": model, "documents": documents}, READER_NAMES[model])
+    body = {"model": model, "documents": documents}
+    if extended_thinking:
+        body["extended_thinking"] = True
+    payload = _request("/api/mockups/document-brief", body, READER_NAMES[model])
     brief, cost = payload.get("brief"), parse_cost(payload)
     if payload.get("model") != model or not isinstance(brief, str) or not 1 <= len(brief.strip()) <= MAX_BRIEF_CHARS:
         raise ApiError("The backend returned an invalid project brief.", cost=cost)
@@ -170,7 +182,8 @@ def valid_selection(value) -> dict | None:
     return {key: value[key] for key in limits}
 
 
-def edit_mockup(source_html: str, selection: dict | None, instruction: str, model: str, *, scope: str = "selected") -> MockupResult:
+def edit_mockup(source_html: str, selection: dict | None, instruction: str, model: str, *,
+                scope: str = "selected", effort: str = "default") -> MockupResult:
     instruction = instruction.strip()
     if not instruction or len(instruction) > 4000:
         raise ApiError("Describe the change in 1–4,000 characters.")
@@ -189,13 +202,19 @@ def edit_mockup(source_html: str, selection: dict | None, instruction: str, mode
         body["scope"] = "whole"
     else:
         body["selection"] = selection
-    return _request_mockup("/api/mockups/edits", body, model)
+    return _request_mockup("/api/mockups/edits", body, model, effort=effort)
 
 
-def _request_mockup(path: str, body: dict, model: str) -> MockupResult:
+def _request_mockup(path: str, body: dict, model: str, *, effort: str) -> MockupResult:
     if model not in MODEL_NAMES:
         raise ApiError("Choose one of the supported Claude models.")
-    payload = _request(path, body, MODEL_NAMES[model])
+    if effort not in EFFORT_NAMES:
+        raise ApiError("Choose a supported effort level.")
+    if effort != "default":
+        body["effort"] = effort
+    # Either default may resolve to High on the backend.
+    minimum_timeout = HIGH_EFFORT_HTTP_TIMEOUT if effort in {"default", "adaptive", "high"} else 0
+    payload = _request(path, body, MODEL_NAMES[model], minimum_timeout=minimum_timeout)
     cost = parse_cost(payload)
     if payload.get("format") != "html":
         raise ApiError("The backend must return a mockup in HTML format.", cost=cost)
@@ -214,7 +233,7 @@ def _request_mockup(path: str, body: dict, model: str) -> MockupResult:
                         cost=cost, suggestions=parse_suggestions(payload.get("suggestions")))
 
 
-def _request(path: str, body: dict, model_name: str) -> dict:
+def _request(path: str, body: dict, model_name: str, *, minimum_timeout: int = 0) -> dict:
     base_url = os.getenv("BACKEND_URL", "http://localhost:8000").rstrip("/")
     try:
         parsed = urlsplit(base_url)
@@ -237,6 +256,7 @@ def _request(path: str, body: dict, model_name: str) -> dict:
             raise ValueError
     except ValueError:
         raise ApiError("BACKEND_TIMEOUT_SECONDS must be a positive number.") from None
+    timeout = max(timeout, minimum_timeout)
 
     request = Request(
         f"{base_url}{path}",

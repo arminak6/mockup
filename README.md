@@ -28,16 +28,20 @@ either image or sent to the frontend.
 ## Generate a mockup
 
 1. Choose **Sonnet 5.5** (default), **Opus 5.5**, **Haiku 5.5**, or **Fable 5.2**.
+   **Generation effort** offers **App default**, **Adaptive (model default)**,
+   **Low**, **Medium**, and **High**.
 2. Optionally open **Project documents**, upload up to five PDF, DOCX, or
    UTF-8 TXT files totaling 4 MiB, and choose **Amazon Nova Lite** or
    **Claude Haiku 5.5** as the document reader. Use PDF for scans and diagrams.
+   With Haiku, you can also turn on **Extended thinking**. Its reasoning and
+   the written brief share the 9,000-token reader output budget.
 3. Enter your design brief and click **Generate mockup**. If you uploaded
    files, the chosen reader extracts a project brief first. The mockup model
    uses it alongside your prompt and the Sinergia template.
 4. Inspect the **Personalize** or **Mobile** preview, view the HTML source, or download HTML.
 5. Check the estimated total and individual reading and generation costs at
-   the bottom. The session reuses the last brief when the files and reader
-   match, with zero additional cost for reading.
+   the bottom. The session reuses the last brief when the files, reader, and
+   thinking setting match, with zero additional cost for reading.
 
 **Clear everything** clears the prompt, uploads, cached brief, result and cost,
 and restores the model and preview defaults.
@@ -65,7 +69,8 @@ The original source and download are unchanged.
 
 Choose **Edit selected part** for a specific element or **Edit whole mockup**
 for general changes. Both model-edit options use the current accepted HTML,
-the chosen **Edit model**, and the same proposal, cost and Undo workflow.
+the chosen **Edit model** and **Edit effort**, and the same proposal, cost and
+Undo workflow. Suggested improvements also use those edit controls.
 
 ### Edit a selected part
 
@@ -267,6 +272,11 @@ Optionally copy `.env.example` to `.env`. Docker Compose reads it automatically.
 | `BEDROCK_TIMEOUT_SECONDS` | `300` |
 | `BEDROCK_MAX_TOKENS` | `64000` |
 | `BEDROCK_EFFORT` | `medium` |
+
+High-effort generation and edits give Bedrock at least 600 seconds to return a
+response. The frontend allows at least 630 seconds for requests whose effort
+selection can resolve to High. If you configure a Bedrock timeout above 600
+seconds, set the frontend timeout above it.
 
 The AWS region defaults to the credential file's region. Explicit `AWS_REGION`
 or per-model overrides can be set in `.env`. Run `docker compose up -d --build`
