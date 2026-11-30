@@ -17,17 +17,20 @@ from backend.models import DOCUMENT_READERS, MODELS, EffortChoice, ModelKey, Rea
 app = FastAPI(title="Mockup Studio API", version="1.0.0")
 
 
-class MockupRequest(BaseModel):
+class ProjectContext(BaseModel):
     model_config = ConfigDict(extra="forbid")
     prompt: str = Field(min_length=1, max_length=8000, strict=True)
-    model: ModelKey = "sonnet-5.5"
-    effort: EffortChoice | None = None
     document_brief: str | None = Field(default=None, min_length=1, max_length=MAX_BRIEF_CHARS, strict=True)
 
     @field_validator("prompt", "document_brief", mode="before")
     @classmethod
     def trim_prompt(cls, value):
         return value.strip() if isinstance(value, str) else value
+
+
+class MockupRequest(ProjectContext):
+    model: ModelKey = "sonnet-5.5"
+    effort: EffortChoice | None = None
 
 
 class DocumentBriefRequest(BaseModel):
@@ -53,6 +56,7 @@ class MockupEditRequest(BaseModel):
     instruction: str = Field(min_length=1, max_length=4000, strict=True)
     model: ModelKey = "sonnet-5.5"
     effort: EffortChoice | None = None
+    project_context: ProjectContext | None = None
 
     @model_validator(mode="after")
     def selection_matches_scope(self):
@@ -168,7 +172,7 @@ def document_brief(body: DocumentBriefRequest, generator: Annotated[MockupGenera
 
 @app.post("/api/mockups/edits", response_model=MockupResponse)
 def edit_mockup(body: MockupEditRequest, generator: Annotated[MockupGenerator, Depends(get_generator)]):
-    options = body.model_dump(include={"effort"}, exclude_none=True)
+    options = body.model_dump(include={"effort", "project_context"}, exclude_none=True)
     if body.scope == "whole":
         return generator.edit(body.source_html, None, body.instruction, body.model, scope="whole", **options)
     return generator.edit(body.source_html, body.selection.model_dump(), body.instruction, body.model, **options)

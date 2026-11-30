@@ -183,7 +183,8 @@ def valid_selection(value) -> dict | None:
 
 
 def edit_mockup(source_html: str, selection: dict | None, instruction: str, model: str, *,
-                scope: str = "selected", effort: str = "default") -> MockupResult:
+                scope: str = "selected", effort: str = "default",
+                project_context: dict | None = None) -> MockupResult:
     instruction = instruction.strip()
     if not instruction or len(instruction) > 4000:
         raise ApiError("Describe the change in 1–4,000 characters.")
@@ -202,6 +203,8 @@ def edit_mockup(source_html: str, selection: dict | None, instruction: str, mode
         body["scope"] = "whole"
     else:
         body["selection"] = selection
+    if project_context is not None:
+        body["project_context"] = project_context
     return _request_mockup("/api/mockups/edits", body, model, effort=effort)
 
 

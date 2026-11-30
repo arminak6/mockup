@@ -1,17 +1,31 @@
 # Local credentials and configuration
 aws_credentials.json
+.aws/
 .env
 .env.*
 !.env.example
 
-# Python environments, caches, and test output
+# Python environments, caches, and build output
 .venv/
+venv/
 __pycache__/
 *.py[cod]
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
 .coverage
 .coverage.*
 htmlcov/
+*.egg-info/
+/build/
+/dist/
+
+# Local logs, editor settings, and OS files
+*.log
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
 
 # Local project notes and development tools
 /PROJECT_KNOWLEDGE.md

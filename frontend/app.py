@@ -27,33 +27,34 @@ class RequestCharge:
 
 
 def add_charge(stage: str, model_name: str, cost: CostEstimate | None, *, reused: bool = False) -> None:
-    st.session_state.latest_request_charges = (
-        *st.session_state.latest_request_charges, RequestCharge(stage, model_name, cost, reused)
+    st.session_state.workspace_charges = (
+        *st.session_state.workspace_charges, RequestCharge(stage, model_name, cost, reused)
     )
 
 
-def display_request_cost(charges: tuple[RequestCharge, ...]) -> None:
+def display_total_cost(charges: tuple[RequestCharge, ...]) -> None:
     known_costs = [charge.cost for charge in charges if charge.cost is not None]
     total = sum((cost.total_usd for cost in known_costs), Decimal(0))
     unknown = any(charge.cost is None and not charge.reused for charge in charges)
     amount = f"${total:.6f}" if total == 0 or total >= Decimal("0.000001") else "<$0.000001"
-    st.metric("Estimated request cost (USD)", "Unavailable" if unknown else amount)
+    st.metric(
+        "Known cost subtotal (USD)" if unknown and known_costs else "Estimated total cost (USD)",
+        "Unavailable" if unknown and not known_costs else amount,
+        help="Document reading, generations, and AI edits in this workspace. Clear everything resets the total.",
+    )
     if unknown:
-        if known_costs:
-            st.caption(f"Known subtotal {amount}")
-        st.caption("At least one step has no estimate. Check AWS billing for the final charge.")
-    for charge in charges:
-        if charge.reused:
-            stage_amount = "$0.00000000 · Reused project brief"
-        elif charge.cost is None:
-            stage_amount = "Unavailable"
-        else:
-            stage_amount = f"${charge.cost.total_usd:.8f}"
-        st.text(f"{charge.stage} · {charge.model_name} · {stage_amount}")
-    if known_costs:
+        st.caption("At least one request has no cost estimate. Check AWS billing for the final charge.")
+    if charges:
         with st.expander("Cost breakdown"):
             for charge in charges:
                 cost = charge.cost
+                if charge.reused:
+                    stage_amount = "$0.00000000 · Reused project brief"
+                elif cost is None:
+                    stage_amount = "Unavailable"
+                else:
+                    stage_amount = f"${cost.total_usd:.8f}"
+                st.text(f"{charge.stage} · {charge.model_name} · {stage_amount}")
                 if cost is not None:
                     st.text(f"{charge.stage} input ${cost.input_usd:.8f} ({cost.input_tokens:,} tokens) · "
                             f"output ${cost.output_usd:.8f} ({cost.output_tokens:,} tokens)")
@@ -77,6 +78,7 @@ def change_edit_scope() -> None:
     instruction = st.session_state.get("edit_instruction", "")
     clear_selection()
     st.session_state.edit_instruction = instruction
+    st.session_state.use_project_context = st.session_state.edit_scope == "whole"
 
 
 def accept_changes() -> None:
@@ -109,17 +111,18 @@ def reset_result() -> None:
     st.session_state.pending_result = None
     st.session_state.pending_suggestion = None
     st.session_state.undo_stack = []
-    st.session_state.latest_request_charges = ()
-    st.session_state.has_edit_requests = False
     st.session_state.editor_identity = None
     st.session_state.edit_scope = "selected"
     st.session_state.edit_effort = "default"
+    st.session_state.original_project_context = None
+    st.session_state.use_project_context = False
     reset_local_changes()
     clear_selection()
 
 
 def clear_workspace() -> None:
     reset_result()
+    st.session_state.workspace_charges = ()
     st.session_state.prompt = ""
     st.session_state.selected_model = "sonnet-5.5"
     st.session_state.generation_effort = "default"
@@ -130,12 +133,11 @@ def clear_workspace() -> None:
     st.session_state.device = "Personalize"
 
 
-def propose_edit(source_html, selection, instruction, model, *, scope, effort, suggestion_label=None) -> None:
-    st.session_state.latest_request_charges = ()
+def propose_edit(source_html, selection, instruction, model, *, scope, effort, project_context, suggestion_label=None) -> None:
     try:
-        st.session_state.has_edit_requests = True
         with st.spinner("Preparing proposed changes…"):
-            changed = edit_mockup(source_html, selection, instruction, model, scope=scope, effort=effort)
+            changed = edit_mockup(source_html, selection, instruction, model, scope=scope, effort=effort,
+                                  project_context=project_context)
         st.session_state.pending_result = changed
         st.session_state.pending_kind = "model"
         st.session_state.pending_suggestion = suggestion_label
@@ -143,7 +145,8 @@ def propose_edit(source_html, selection, instruction, model, *, scope, effort, s
         st.session_state.reset_selection_next = True
         st.rerun()
     except ApiError as exc:
-        add_charge("Mockup edit", MODEL_NAMES[model], exc.cost)
+        if not exc.no_charge:
+            add_charge("Mockup edit", MODEL_NAMES[model], exc.cost)
         st.error(str(exc))
 
 
@@ -175,10 +178,11 @@ st.session_state.setdefault("undo_stack", [])
 st.session_state.setdefault("selection", None)
 st.session_state.setdefault("selecting", False)
 st.session_state.setdefault("edit_scope", "selected")
-st.session_state.setdefault("latest_request_charges", ())
+st.session_state.setdefault("original_project_context", None)
+st.session_state.setdefault("use_project_context", st.session_state.edit_scope == "whole")
+st.session_state.setdefault("workspace_charges", ())
 st.session_state.setdefault("upload_version", 0)
 st.session_state.setdefault("cached_document_brief", None)
-st.session_state.setdefault("has_edit_requests", False)
 st.session_state.setdefault("pending_kind", None)
 st.session_state.setdefault("color_changes", [])
 st.session_state.setdefault("text_changes", [])
@@ -282,6 +286,10 @@ with prompt_column:
                 with st.spinner("Creating your mockup…"):
                     result = generate_mockup(cleaned, selected_model, document_brief=brief, effort=generation_effort)
                 add_charge(*stage, result.cost)
+                original_context = {"prompt": cleaned}
+                if brief is not None:
+                    original_context["document_brief"] = brief
+                st.session_state.original_project_context = original_context
             st.session_state.result = result
             st.session_state.result_mode = mode
             st.session_state.edit_model = result.model if result.model in MODEL_NAMES else "sonnet-5.5"
@@ -313,6 +321,7 @@ with preview_column:
             st.session_state.device = "Personalize"
         device = st.radio("Preview size", ["Personalize", "Mobile"], horizontal=True, key="device", on_change=clear_selection)
         can_edit = st.session_state.result_mode == "Backend API"
+        edit_context = None
         if can_edit:
             st.session_state.setdefault("edit_model", accepted.model if accepted.model in MODEL_NAMES else "sonnet-5.5")
             # Keep the component's layout position stable when a local proposal
@@ -341,6 +350,12 @@ with preview_column:
                 "Edit effort", list(EFFORT_NAMES), format_func=EFFORT_NAMES.get, key="edit_effort",
                 disabled=proposal is not None, help="Applies to manual edits and suggested improvements.",
             )
+            original_context = st.session_state.original_project_context
+            if original_context is not None and st.checkbox(
+                "Use original project context", key="use_project_context", disabled=proposal is not None,
+                help="Include the original prompt and any document brief in edits and suggested improvements.",
+            ):
+                edit_context = original_context
         whole_edit = st.session_state.edit_scope == "whole"
         if can_edit and device == "Personalize":
             st.toggle("Select and edit", key="selecting", disabled=model_proposal or whole_edit)
@@ -396,7 +411,7 @@ with preview_column:
                 st.error("Describe the change before requesting a proposal.")
             elif edit_submitted:
                 propose_edit(accepted.html, selection, instruction, edit_model,
-                             scope=st.session_state.edit_scope, effort=edit_effort)
+                             scope=st.session_state.edit_scope, effort=edit_effort, project_context=edit_context)
 
         if can_edit and result.suggestions:
             st.subheader("Suggested improvements")
@@ -407,12 +422,11 @@ with preview_column:
                 if st.button(suggestion.label, key=f"suggestion_{index}", help=suggestion.instruction,
                              disabled=proposal is not None, width="stretch"):
                     propose_edit(accepted.html, None, suggestion.instruction, edit_model,
-                                 scope="whole", effort=edit_effort, suggestion_label=suggestion.label)
+                                 scope="whole", effort=edit_effort, project_context=edit_context,
+                                 suggestion_label=suggestion.label)
 
 if st.session_state.result is not None and st.session_state.result_mode == "Backend API" and st.session_state.get("device") == "Personalize" and st.session_state.edit_scope == "selected" and not model_proposal:
     with prompt_column:
         render_local_controls(accept_changes, undo_changes)
 
-display_request_cost(st.session_state.latest_request_charges)
-if st.session_state.has_edit_requests:
-    st.caption("The estimate is for the latest request. Accept and Undo leave its cost as shown.")
+display_total_cost(st.session_state.workspace_charges)

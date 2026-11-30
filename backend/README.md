@@ -197,6 +197,13 @@ they do not start a new generation. A selection with `scope: "whole"`, a missing
 selection with `scope: "selected"`, or an unknown scope receives HTTP 422 before
 inference. Source, instruction and model validation apply equally to both modes.
 
+Both scopes accept an optional `project_context` object with `prompt` and
+optional `document_brief`. The original values use the same size limits as
+generation. The model receives them as reference material, follows the latest
+edit instruction, and uses the current accepted HTML as the starting point.
+The frontend keeps the original context for the current mockup in its session.
+Suggested improvements use the same checkbox as manual edits.
+
 The response schema, routing, usage/cost calculation, concurrency limits, token
 budget, safe errors, and no-retry rule are the same as generation. Source HTML
 must be a complete document within 2 MiB; instruction is trimmed and limited to
@@ -215,8 +222,8 @@ detail cannot be guaranteed.
 
 The backend is stateless: accepting, undoing and maintaining up to ten prior
 versions happen only in the frontend session, with no inference calls. A failed
-edit never overwrites the accepted document. Latest request cost remains visible
-after Accept/Undo; it is not a billing total or a refund calculation.
+edit preserves the accepted document. The frontend adds each request's estimate
+to the workspace total and keeps those costs through Accept and Undo.
 
 ## Models and routing
 
